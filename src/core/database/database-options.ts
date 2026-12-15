@@ -1,3 +1,6 @@
+import { RefreshSession } from '../../modules/auth/entities/refresh-session.entity';
+import { PasswordReset } from '../../modules/auth/entities/password-reset.entity';
+import { PanelSessions1765800002000 } from './migrations/1765800002000-panel-sessions';
 import { Tone } from '../../modules/tone/entities/tone.entity';
 import { Shop } from '../../modules/shop/entities/shop.entity';
 import { PlatformSettings } from '../../modules/platform-settings/entities/platform-settings.entity';
@@ -20,6 +23,8 @@ export function databaseOptions(env: Record<string, unknown>) {
     type: 'postgres' as const,
     url: validateEnvironment(env).DATABASE_URL,
     entities: [
+      RefreshSession,
+      PasswordReset,
       Tone,
       Shop,
       PlatformSettings,
@@ -34,7 +39,11 @@ export function databaseOptions(env: Record<string, unknown>) {
       Receipt,
       AuditLog,
     ],
-    migrations: [Foundation1765800000000, CoreSchema1765800001000],
+    migrations: [
+      Foundation1765800000000,
+      CoreSchema1765800001000,
+      PanelSessions1765800002000,
+    ],
     synchronize: false,
     extra: {
       connectionTimeoutMillis: 1500,

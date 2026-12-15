@@ -40,10 +40,22 @@ export class HttpErrorFilter implements ExceptionFilter {
         : status === 503
           ? 'Database is unavailable'
           : 'An internal error occurred';
+
+    const payload =
+      exception instanceof HttpException ? exception.getResponse() : null;
+    const safe =
+      typeof payload === 'object' && payload !== null
+        ? (payload as { code?: string; message?: string; details?: unknown })
+        : {};
     response.status(status).json({
       success: false,
       data: null,
-      error: { code, message, requestId: request.requestId },
+      error: {
+        code: safe.code ?? code,
+        message: safe.message ?? message,
+        requestId: request.requestId,
+        ...(safe.details === undefined ? {} : { details: safe.details }),
+      },
     });
   }
 }

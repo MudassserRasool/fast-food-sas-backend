@@ -30,14 +30,20 @@
     "@nestjs/common": "^11.0.1",
     "@nestjs/config": "^4.0.4",
     "@nestjs/core": "^11.0.1",
+    "@nestjs/jwt": "^11.0.2",
     "@nestjs/mapped-types": "*",
+    "@nestjs/passport": "^11.0.5",
     "@nestjs/platform-express": "^11.0.1",
     "@nestjs/platform-socket.io": "^11.2.13",
     "@nestjs/swagger": "^11.4.8",
+    "@nestjs/throttler": "^6.8.0",
     "@nestjs/websockets": "^11.2.13",
     "bcrypt": "^6.0.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
+    "nodemailer": "^10.6.7",
+    "passport": "^0.7.0",
+    "passport-jwt": "^4.0.1",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
@@ -53,6 +59,8 @@
     "@types/express": "^5.0.0",
     "@types/jest": "^30.0.0",
     "@types/node": "^22.10.7",
+    "@types/nodemailer": "^8.0.2",
+    "@types/passport-jwt": "^4.0.2",
     "@types/supertest": "^6.0.2",
     "eslint": "^9.18.0",
     "eslint-config-prettier": "^10.0.1",
@@ -82,7 +90,11 @@
     },
     "collectCoverageFrom": [
       "app.service.ts",
-      "core/database/database.service.ts"
+      "core/database/database.service.ts",
+      "modules/auth/auth.service.ts",
+      "common/guards/*.ts",
+      "!common/guards/*.spec.ts",
+      "core/mailer/mailer.service.ts"
     ],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node",
@@ -92,6 +104,24 @@
         "branches": 80
       },
       "./src/core/database/database.service.ts": {
+        "lines": 85
+      },
+      "./src/modules/auth/auth.service.ts": {
+        "lines": 85,
+        "branches": 80
+      },
+      "./src/common/guards/roles.guard.ts": {
+        "lines": 85,
+        "branches": 80
+      },
+      "./src/common/guards/tenant.guard.ts": {
+        "lines": 85,
+        "branches": 80
+      },
+      "./src/core/mailer/mailer.service.ts": {
+        "lines": 85
+      },
+      "./src/common/guards/jwt-auth.guard.ts": {
         "lines": 85
       }
     },

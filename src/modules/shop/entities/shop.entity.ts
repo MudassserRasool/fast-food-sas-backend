@@ -1,3 +1,4 @@
+import { ShopStatus } from '../../../common/constants/access';
 import {
   Column,
   CreateDateColumn,
@@ -30,7 +31,7 @@ export class Shop {
   @Column({ name: 'accent_color', type: 'text', nullable: true })
   accentColor!: string | null;
   @Column({ name: 'status', type: 'text', nullable: false })
-  status!: string;
+  status!: ShopStatus;
   @Column({ name: 'suspension_reason', type: 'text', nullable: true })
   suspensionReason!: string | null;
   @Column({ name: 'suspended_at', type: 'timestamptz', nullable: true })

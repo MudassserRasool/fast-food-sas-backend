@@ -18,6 +18,6 @@ import { databaseOptions } from './database-options';
     },
     DatabaseService,
   ],
-  exports: [DatabaseService],
+  exports: [DatabaseService, DataSource],
 })
 export class DatabaseModule {}

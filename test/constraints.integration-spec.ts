@@ -26,6 +26,7 @@ describe('Core constraints', () => {
   afterAll(async () => {
     await database.undoLastMigration();
     await database.undoLastMigration();
+    await database.undoLastMigration();
     await database.destroy();
   });
 

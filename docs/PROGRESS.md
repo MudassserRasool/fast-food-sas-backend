@@ -21,3 +21,15 @@ In progress on `feat/phase-01-schema`. The table and constraint contract is in `
 The core migration and all 13 entity column maps now pass PostgreSQL checks. The integration suite currently has 19 passing tests, including schema rollback and reapply, cross-shop references, selected unique constraints, seed idempotency and snapshot preservation after product deletion. The remaining unique constraint cases and category deletion policy are now covered. Production admin provisioning is available through pnpm admin:provision.
 
 Phase 1 local gates passed with 24 database integration tests, four HTTP tests and 11 unit tests. Coverage is 100% lines and 80% branches for each in-scope service. Lint and production build passed. The seed is tested twice in CI with stable counts. Remote CI is pending the phase push.
+
+GitHub Actions run 49551409262 passed all five Phase 1 checks for commit dc6acdb.
+
+## Phase 2 · Authentication
+
+In progress on feat/phase-02-auth. Refresh sessions use a fixed seven-day family expiry. Concurrent refresh attempts using the same token are treated as replay and revoke the family. The frontend must serialize refresh calls. Access tokens remain valid after ordinary rotation while their session family remains active.
+
+Phase 2 coverage includes AuthService, RolesGuard, TenantGuard, JwtAuthGuard and MailerService. The inherited JWT guard and the SMTP adapter have no application control-flow branches, so their branch thresholds are exempt. Authentication service coverage currently exceeds both thresholds.
+
+Phase 2 HTTP tests now cover login, tenant input rejection on reads and writes, admin denial, suspension and reactivation of an existing session, concurrent refresh replay, expired access tokens and password-reset expiry and reuse. Local HTTP suite passes 14 tests. Unit coverage passes with 100% lines across the scoped files and 87.5% branches in AuthService. Controller and Passport strategy tests have been added for the final phase gate.
+
+Final Phase 2 local verification includes 51 unit tests, 15 HTTP tests and 24 migration/constraint integration tests against the existing PostgreSQL container. HTTP checks also prove password-reset request throttling. Session and reset entity columns are checked against the migrated database alongside the core entities.

@@ -1,3 +1,4 @@
+import { Role, UserStatus } from '../../../common/constants/access';
 import {
   Column,
   CreateDateColumn,
@@ -15,11 +16,11 @@ export class User {
   @Column({ name: 'password_hash', type: 'text', nullable: false })
   passwordHash!: string;
   @Column({ name: 'role', type: 'text', nullable: false })
-  role!: string;
+  role!: Role;
   @Column({ name: 'shop_id', type: 'uuid', nullable: true })
   shopId!: string | null;
   @Column({ name: 'status', type: 'text', nullable: false })
-  status!: string;
+  status!: UserStatus;
   @Column({ name: 'last_login_at', type: 'timestamptz', nullable: true })
   lastLoginAt!: Date | null;
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
