@@ -1,3 +1,4 @@
+import type { TransactionContext } from '../../core/database/transaction-context';
 import {
   StorageService,
   StorageVisibility,
@@ -24,6 +25,34 @@ export class ProductService {
     private readonly shops: ShopService,
     private readonly storage: StorageService,
   ) {}
+
+  async importProduct(
+    shopId: string,
+    id: string,
+    categoryName: string,
+    input: Omit<CreateProductDto, 'categoryId'>,
+    paths: string[],
+    context: TransactionContext,
+    mustExist = false,
+  ) {
+    const category = await this.categories.importCategory(
+      shopId,
+      categoryName,
+      context,
+    );
+    return this.repository.importProduct(
+      shopId,
+      id,
+      { ...input, categoryId: category.id },
+      paths,
+      context,
+      mustExist,
+    );
+  }
+
+  importCatalog(shopId: string) {
+    return this.repository.importCatalog(shopId);
+  }
 
   async get(shopId: string, id: string) {
     const product = await this.repository.find(shopId, id);

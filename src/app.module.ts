@@ -1,3 +1,4 @@
+import { ProductImportModule } from './modules/product-import/product-import.module';
 import { ProductModule } from './modules/product/product.module';
 import { CategoryModule } from './modules/category/category.module';
 import { ShopModule } from './modules/shop/shop.module';
@@ -21,6 +22,7 @@ import { DatabaseModule } from './core/database/database.module';
     ShopModule,
     CategoryModule,
     ProductModule,
+    ProductImportModule,
     ToneModule,
     PlatformSettingsModule,
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]),

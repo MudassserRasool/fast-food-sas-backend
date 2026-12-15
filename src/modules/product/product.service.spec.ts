@@ -1,3 +1,4 @@
+import type { TransactionContext } from '../../core/database/transaction-context';
 import { ProductService } from './product.service';
 import { ProductRepository } from './product.repository';
 import { CategoryService } from '../category/category.service';
@@ -200,5 +201,38 @@ describe('ProductService', () => {
     await expect(
       service.publicImage('shop', 'product', 'missing'),
     ).rejects.toThrow();
+  });
+  it('passes the shared transaction through category and product import', async () => {
+    const importCategory = jest.fn().mockResolvedValue({ id: 'category' });
+    const importProduct = jest.fn().mockResolvedValue('product');
+    const importer = new ProductService(
+      { importProduct } as unknown as ProductRepository,
+      { importCategory } as unknown as CategoryService,
+      shops,
+      storage,
+    );
+    const context = {} as TransactionContext;
+    await importer.importProduct(
+      'shop',
+      'product',
+      'Meals',
+      { name: 'Burger', priceMinor: 100, prepTimeMinutes: 10 },
+      [],
+      context,
+      true,
+    );
+    expect(importProduct).toHaveBeenCalledWith(
+      'shop',
+      'product',
+      {
+        name: 'Burger',
+        priceMinor: 100,
+        prepTimeMinutes: 10,
+        categoryId: 'category',
+      },
+      [],
+      context,
+      true,
+    );
   });
 });

@@ -1,3 +1,4 @@
+import { resetTestDatabase } from './reset-database';
 import { AuthRepository } from '../src/modules/auth/auth.repository';
 import { JwtService } from '@nestjs/jwt';
 import type { INestApplication } from '@nestjs/common';
@@ -34,9 +35,7 @@ describe('Panel authentication HTTP', () => {
   });
 
   afterAll(async () => {
-    await database.undoLastMigration();
-    await database.undoLastMigration();
-    await database.undoLastMigration();
+    await resetTestDatabase(database);
     await app.close();
   });
 

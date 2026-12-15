@@ -1,3 +1,4 @@
+import type { TransactionContext } from '../../core/database/transaction-context';
 import { ProductImage } from './entities/product-image.entity';
 import { Injectable } from '@nestjs/common';
 import { DataSource, In } from 'typeorm';
@@ -41,6 +42,55 @@ export class ProductRepository {
       .skip((input.page - 1) * input.limit)
       .take(input.limit)
       .getManyAndCount();
+  }
+
+  async importProduct(
+    shopId: string,
+    id: string,
+    input: CreateProductDto,
+    paths: string[],
+    context: TransactionContext,
+    mustExist = false,
+  ) {
+    const repository = context.manager.getRepository(Product);
+    const existing = await repository.findOneBy({ id, shopId });
+    if (mustExist && !existing)
+      throw new Error('Product changed since validation. Validate again');
+    const duplicate = await repository
+      .createQueryBuilder('product')
+      .where(
+        'product.shop_id = :shopId AND lower(product.name) = lower(:name) AND product.id <> :id',
+        { shopId, name: input.name, id },
+      )
+      .getOne();
+    if (duplicate)
+      throw new Error('Catalog changed since validation. Validate again');
+    if (existing) await repository.update({ id, shopId }, input);
+    else await repository.insert({ ...input, id, shopId });
+    const imageRepository = context.manager.getRepository(ProductImage);
+    const images = await imageRepository.find({
+      where: { shopId, productId: id },
+    });
+    if (images.length + paths.length > 5)
+      throw new Error('Imported product would exceed five images');
+    let position =
+      images.reduce((maximum, image) => Math.max(maximum, image.position), -1) +
+      1;
+    for (const filePath of paths) {
+      await imageRepository.insert({
+        shopId,
+        productId: id,
+        filePath,
+        position,
+        isMain: position === 0,
+      });
+      position++;
+    }
+    return id;
+  }
+
+  importCatalog(shopId: string) {
+    return this.database.getRepository(Product).find({ where: { shopId } });
   }
 
   find(shopId: string, id: string) {

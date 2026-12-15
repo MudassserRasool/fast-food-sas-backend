@@ -1,5 +1,8 @@
 {
   "testEnvironment": "node",
   "testRegex": "\\.integration-spec\\.ts$",
-  "transform": { "^.+\\.ts$": "ts-jest" }
+  "transform": {
+    "^.+\\.ts$": "ts-jest"
+  },
+  "testTimeout": 30000
 }

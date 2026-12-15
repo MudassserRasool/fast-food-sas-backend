@@ -26,9 +26,7 @@ describe('Core constraints', () => {
     ('50000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002','SECOND','A','+12025550100','cod',100,100,10,10)`);
   });
   afterAll(async () => {
-    await database.undoLastMigration();
-    await database.undoLastMigration();
-    await database.undoLastMigration();
+    await resetTestDatabase(database);
     await database.destroy();
   });
 

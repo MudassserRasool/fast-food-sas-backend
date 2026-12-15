@@ -51,3 +51,13 @@ In progress on feat/phase-04-menu. Category operations scope every repository qu
 Phase 4 HTTP verification passes 36 tests, covering product/category ownership across two shops, stock visibility, inactive filtering, five-image enforcement, reordering, main-image replacement, deletion and image access under every suspension mode. The migration/constraint suite passes 24 tests. Public product responses include image routes that enforce the current shop state.
 
 Phase 4 final local gates passed with 167 unit tests and per-service coverage thresholds met. CategoryService has 100% lines and 95% branches, ProductService has 100% lines and 92.59% branches. Lint, production build, database integration and HTTP suites passed. Remote CI is pending the phase push.
+
+GitHub Actions run 49559191890 passed all five Phase 4 checks for commit cf7626f.
+
+## Phase 5 · Product import
+
+In progress on feat/phase-05-product-import. Imports use shop-owned batches with separate CSV and ZIP uploads, a one-day expiry, a stored validation report and an atomic commit result.
+
+Phase 5 tests cover CSV and ZIP parsing, price normalization, invalid encoding, row errors, duplicate image filenames, decompressed size limits and traversal paths. HTTP checks cover a real upload/validate/commit fixture with the exact missing-image report, repeat commit, transaction rollback, image cleanup and expiry. Database suites use a 30-second test timeout to allow migration rollback and reapply under local load.
+
+Phase 5 final local gates passed with 213 unit tests, 39 HTTP tests and 24 database integration tests. ProductImportService coverage is 99.08% lines and 87.01% branches. Lint and production build passed. Remote CI is pending the phase push.

@@ -1,3 +1,4 @@
+import type { TransactionContext } from '../../core/database/transaction-context';
 import { CategoryService } from './category.service';
 import { CategoryRepository } from './category.repository';
 import { Category } from './entities/category.entity';
@@ -68,5 +69,16 @@ describe('CategoryService', () => {
   it('propagates other database failures', async () => {
     repository.remove.mockRejectedValue(new Error('offline'));
     await expect(service.remove('shop', 'category')).rejects.toThrow('offline');
+  });
+  it('passes the shared transaction to category import', async () => {
+    const importCategory = jest.fn().mockResolvedValue(category);
+    const context = {} as TransactionContext;
+    const importer = new CategoryService({
+      importCategory,
+    } as unknown as CategoryRepository);
+    await expect(
+      importer.importCategory('shop', 'Menu', context),
+    ).resolves.toBe(category);
+    expect(importCategory).toHaveBeenCalledWith('shop', 'Menu', context);
   });
 });

@@ -1,3 +1,4 @@
+import { resetTestDatabase } from './reset-database';
 import { ToneRepository } from '../src/modules/tone/tone.repository';
 import type { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -32,9 +33,7 @@ describe('Shop state HTTP', () => {
   });
 
   afterAll(async () => {
-    await database.undoLastMigration();
-    await database.undoLastMigration();
-    await database.undoLastMigration();
+    await resetTestDatabase(database);
     await app.close();
   });
 

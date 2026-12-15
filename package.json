@@ -38,9 +38,11 @@
     "@nestjs/swagger": "^11.4.8",
     "@nestjs/throttler": "^6.8.0",
     "@nestjs/websockets": "^11.2.13",
+    "adm-zip": "^0.6.1",
     "bcrypt": "^6.0.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
+    "csv-parse": "^7.0.3",
     "libphonenumber-js": "^1.13.18",
     "nodemailer": "^10.6.7",
     "passport": "^0.7.0",
@@ -56,6 +58,7 @@
     "@nestjs/cli": "^11.0.0",
     "@nestjs/schematics": "^11.0.0",
     "@nestjs/testing": "^11.0.1",
+    "@types/adm-zip": "^0.6.0",
     "@types/bcrypt": "^6.0.0",
     "@types/express": "^5.0.0",
     "@types/jest": "^30.0.0",
@@ -102,7 +105,8 @@
       "core/storage/storage.service.ts",
       "core/storage/share-link.service.ts",
       "modules/category/category.service.ts",
-      "modules/product/product.service.ts"
+      "modules/product/product.service.ts",
+      "modules/product-import/product-import.service.ts"
     ],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node",
@@ -157,6 +161,10 @@
         "branches": 80
       },
       "./src/modules/product/product.service.ts": {
+        "lines": 85,
+        "branches": 80
+      },
+      "./src/modules/product-import/product-import.service.ts": {
         "lines": 85,
         "branches": 80
       }

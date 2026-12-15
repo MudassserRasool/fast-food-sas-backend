@@ -1,3 +1,4 @@
+import type { TransactionContext } from '../../core/database/transaction-context';
 import {
   BadRequestException,
   ConflictException,
@@ -11,6 +12,10 @@ import { UpdateCategoryDto } from './dto/update-category.dto';
 @Injectable()
 export class CategoryService {
   constructor(private readonly repository: CategoryRepository) {}
+
+  importCategory(shopId: string, name: string, context: TransactionContext) {
+    return this.repository.importCategory(shopId, name, context);
+  }
 
   async list(shopId: string, page: number, limit: number) {
     const [data, total] = await this.repository.list(shopId, page, limit);

@@ -1,3 +1,5 @@
+import { ImportBatch } from '../../modules/product-import/entities/import-batch.entity';
+import { ImportBatches1765800005000 } from './migrations/1765800005000-import-batches';
 import { RefreshSession } from '../../modules/auth/entities/refresh-session.entity';
 import { PasswordReset } from '../../modules/auth/entities/password-reset.entity';
 import { PanelSessions1765800002000 } from './migrations/1765800002000-panel-sessions';
@@ -23,6 +25,7 @@ export function databaseOptions(env: Record<string, unknown>) {
     type: 'postgres' as const,
     url: validateEnvironment(env).DATABASE_URL,
     entities: [
+      ImportBatch,
       RefreshSession,
       PasswordReset,
       Tone,
@@ -43,6 +46,7 @@ export function databaseOptions(env: Record<string, unknown>) {
       Foundation1765800000000,
       CoreSchema1765800001000,
       PanelSessions1765800002000,
+      ImportBatches1765800005000,
     ],
     synchronize: false,
     extra: {

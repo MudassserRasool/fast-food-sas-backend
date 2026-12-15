@@ -13,6 +13,7 @@ describe('Database migrations', () => {
     try {
       await database.runMigrations();
       expect(await runner.hasTable('foundation')).toBe(true);
+      await database.undoLastMigration();
       expect(await runner.hasTable('orders')).toBe(true);
       await database.undoLastMigration();
       await database.undoLastMigration();
@@ -20,6 +21,7 @@ describe('Database migrations', () => {
       expect(await runner.hasTable('foundation')).toBe(true);
       await database.runMigrations();
       expect(await runner.hasTable('orders')).toBe(true);
+      await database.undoLastMigration();
       await database.undoLastMigration();
       await database.undoLastMigration();
       await database.undoLastMigration();
