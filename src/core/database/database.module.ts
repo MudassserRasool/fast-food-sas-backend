@@ -13,6 +13,7 @@ import { databaseOptions } from './database-options';
         new DataSource(
           databaseOptions({
             DATABASE_URL: config.getOrThrow<string>('DATABASE_URL'),
+            OTP_ENCRYPTION_KEY: config.getOrThrow<string>('OTP_ENCRYPTION_KEY'),
           }),
         ).initialize(),
     },

@@ -106,7 +106,10 @@
       "core/storage/share-link.service.ts",
       "modules/category/category.service.ts",
       "modules/product/product.service.ts",
-      "modules/product-import/product-import.service.ts"
+      "modules/product-import/product-import.service.ts",
+      "modules/customer/customer.service.ts",
+      "modules/blocked-number/blocked-number.service.ts",
+      "modules/otp/otp.service.ts"
     ],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node",
@@ -165,6 +168,18 @@
         "branches": 80
       },
       "./src/modules/product-import/product-import.service.ts": {
+        "lines": 85,
+        "branches": 80
+      },
+      "./src/modules/customer/customer.service.ts": {
+        "lines": 85,
+        "branches": 80
+      },
+      "./src/modules/blocked-number/blocked-number.service.ts": {
+        "lines": 85,
+        "branches": 80
+      },
+      "./src/modules/otp/otp.service.ts": {
         "lines": 85,
         "branches": 80
       }

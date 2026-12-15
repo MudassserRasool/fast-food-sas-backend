@@ -60,4 +60,14 @@ In progress on feat/phase-05-product-import. Imports use shop-owned batches with
 
 Phase 5 tests cover CSV and ZIP parsing, price normalization, invalid encoding, row errors, duplicate image filenames, decompressed size limits and traversal paths. HTTP checks cover a real upload/validate/commit fixture with the exact missing-image report, repeat commit, transaction rollback, image cleanup and expiry. Database suites use a 30-second test timeout to allow migration rollback and reapply under local load.
 
-Phase 5 final local gates passed with 213 unit tests, 39 HTTP tests and 24 database integration tests. ProductImportService coverage is 99.08% lines and 87.01% branches. Lint and production build passed. Remote CI is pending the phase push.
+Phase 5 final local gates passed with 213 unit tests, 39 HTTP tests and 24 database integration tests. ProductImportService coverage is 99.08% lines and 87.01% branches. Lint and production build passed.
+
+GitHub Actions run 49563087479 passed all five Phase 5 checks for commit 039f06a.
+
+## Phase 6 · Customers, OTP and blocking
+
+In progress on feat/phase-06-customers-otp. Customer sessions are shop-scoped and expire after 24 hours. Manual codes expire after five minutes, permit five attempts and use a one-minute resend cooldown. Request limits apply per phone and per IP.
+
+Manual OTP ciphertext is encrypted with AES-256-GCM and revealed only through an authenticated shopkeeper route. SMS requests and checks use Twilio Verify behind an injectable provider. Provider timeouts do not consume a verification attempt; a fifth wrong code locks the request. The scheduled cleanup clears expired ciphertext and removes seven-day-old rate records. A suspension racing OTP verification cannot mint a customer session, and simultaneous verification consumes a code only once.
+
+Phase 6 local gates passed: 249 unit tests across 32 suites, including coverage thresholds (OtpService 97.16% lines, 84% branches); 24 PostgreSQL integration tests; 42 HTTP tests across six suites; lint and production build. Remote CI is pending the phase push.

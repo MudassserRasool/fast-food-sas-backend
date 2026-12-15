@@ -11,18 +11,27 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
-import { validateEnvironment } from './config/environment';
+import { validateApplicationEnvironment } from './config/environment';
 import { DatabaseModule } from './core/database/database.module';
+import { BlockedNumberModule } from './modules/blocked-number/blocked-number.module';
+import { CustomerModule } from './modules/customer/customer.module';
+import { OtpModule } from './modules/otp/otp.module';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true, validate: validateEnvironment }),
+    ConfigModule.forRoot({
+      isGlobal: true,
+      validate: validateApplicationEnvironment,
+    }),
     DatabaseModule,
     AuthModule,
     ShopModule,
     CategoryModule,
     ProductModule,
     ProductImportModule,
+    BlockedNumberModule,
+    CustomerModule,
+    OtpModule,
     ToneModule,
     PlatformSettingsModule,
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]),

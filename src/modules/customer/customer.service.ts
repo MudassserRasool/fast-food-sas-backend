@@ -1,26 +1,91 @@
-import { Injectable } from '@nestjs/common';
-import { CreateCustomerDto } from './dto/create-customer.dto';
-import { UpdateCustomerDto } from './dto/update-customer.dto';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { CustomerRepository } from './customer.repository';
+import type { TransactionContext } from '../../core/database/transaction-context';
+
+export interface CustomerIdentity {
+  customerId: string;
+  sessionId: string;
+  shopId: string;
+}
 
 @Injectable()
 export class CustomerService {
-  create(_createCustomerDto: CreateCustomerDto) {
-    return 'This action adds a new customer';
+  constructor(
+    private readonly repository: CustomerRepository,
+    private readonly jwt: JwtService,
+  ) {}
+
+  async list(shopId: string, page: number, limit: number, search?: string) {
+    const [data, total] = await this.repository.list(
+      shopId,
+      page,
+      limit,
+      search,
+    );
+    return { data, meta: { page, limit, total } };
   }
 
-  findAll() {
-    return `This action returns all customer`;
+  async verifiedSession(
+    shopId: string,
+    phone: string,
+    name: string,
+    context: TransactionContext,
+  ) {
+    const customerId = await this.repository.verifiedCustomer(
+      shopId,
+      phone,
+      name,
+      context,
+    );
+    const session = await this.repository.createSession(
+      shopId,
+      customerId,
+      context,
+    );
+    return { customerId, sessionId: session.id, shopId };
   }
 
-  findOne(id: number) {
-    return `This action returns a #${id} customer`;
+  async token(identity: CustomerIdentity) {
+    return {
+      accessToken: await this.jwt.signAsync(
+        {
+          sub: identity.customerId,
+          sid: identity.sessionId,
+          shopId: identity.shopId,
+        },
+        { audience: 'food-saas-customer', expiresIn: 86400 },
+      ),
+      expiresIn: 86400,
+    };
   }
 
-  update(id: number, _updateCustomerDto: UpdateCustomerDto) {
-    return `This action updates a #${id} customer`;
+  async authenticate(
+    customerId: string,
+    sessionId: string,
+    shopId: string,
+  ): Promise<CustomerIdentity> {
+    const session = await this.repository.session(sessionId);
+    if (
+      !session ||
+      session.customer_id !== customerId ||
+      session.shop_id !== shopId ||
+      session.revoked_at ||
+      session.expires_at <= new Date()
+    ) {
+      throw new UnauthorizedException('Customer session expired');
+    }
+    const customer = await this.repository.find(shopId, customerId);
+    if (!customer) throw new UnauthorizedException('Customer session expired');
+    return { customerId, sessionId, shopId };
   }
 
-  remove(id: number) {
-    return `This action removes a #${id} customer`;
+  me(identity: CustomerIdentity) {
+    return this.repository.find(identity.shopId, identity.customerId);
+  }
+
+  async logout(identity: CustomerIdentity) {
+    await this.repository.revoke(identity.shopId, identity.sessionId);
+    return { loggedOut: true };
   }
 }

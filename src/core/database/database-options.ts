@@ -1,5 +1,6 @@
 import { ImportBatch } from '../../modules/product-import/entities/import-batch.entity';
 import { ImportBatches1765800005000 } from './migrations/1765800005000-import-batches';
+import { CustomerAuth1765800006000 } from './migrations/1765800006000-customer-auth';
 import { RefreshSession } from '../../modules/auth/entities/refresh-session.entity';
 import { PasswordReset } from '../../modules/auth/entities/password-reset.entity';
 import { PanelSessions1765800002000 } from './migrations/1765800002000-panel-sessions';
@@ -8,6 +9,8 @@ import { Shop } from '../../modules/shop/entities/shop.entity';
 import { PlatformSettings } from '../../modules/platform-settings/entities/platform-settings.entity';
 import { User } from '../../modules/user/entities/user.entity';
 import { Customer } from '../../modules/customer/entities/customer.entity';
+import { CustomerSession } from '../../modules/customer/entities/customer-session.entity';
+import { OtpRequestEntity } from '../../modules/otp/otp-request.entity';
 import { BlockedNumber } from '../../modules/blocked-number/entities/blocked-number.entity';
 import { Category } from '../../modules/category/entities/category.entity';
 import { Product } from '../../modules/product/entities/product.entity';
@@ -33,6 +36,8 @@ export function databaseOptions(env: Record<string, unknown>) {
       PlatformSettings,
       User,
       Customer,
+      CustomerSession,
+      OtpRequestEntity,
       BlockedNumber,
       Category,
       Product,
@@ -47,6 +52,7 @@ export function databaseOptions(env: Record<string, unknown>) {
       CoreSchema1765800001000,
       PanelSessions1765800002000,
       ImportBatches1765800005000,
+      CustomerAuth1765800006000,
     ],
     synchronize: false,
     extra: {

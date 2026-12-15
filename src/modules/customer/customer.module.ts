@@ -1,12 +1,17 @@
+import { CustomerJwtStrategy } from './strategies/customer-jwt.strategy';
+import { PassportModule } from '@nestjs/passport';
 import { Module } from '@nestjs/common';
+import { DatabaseModule } from '../../core/database/database.module';
+import { AuthModule } from '../auth/auth.module';
+import { CustomerRepository } from './customer.repository';
 import { CustomerService } from './customer.service';
 import { CustomerController } from './customer.controller';
-
-import { CustomerRepository } from './customer.repository';
+import { CustomerPanelController } from './customer-panel.controller';
 
 @Module({
-  controllers: [CustomerController],
-  providers: [CustomerService, CustomerRepository],
-  exports: [CustomerService, CustomerRepository],
+  imports: [DatabaseModule, AuthModule, PassportModule],
+  controllers: [CustomerController, CustomerPanelController],
+  providers: [CustomerRepository, CustomerService, CustomerJwtStrategy],
+  exports: [CustomerService],
 })
 export class CustomerModule {}

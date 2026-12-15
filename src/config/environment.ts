@@ -7,6 +7,14 @@ export function validateEnvironment(env: Record<string, unknown>) {
   if (typeof databaseUrl !== 'string') {
     throw new Error('DATABASE_URL is required');
   }
+  const otpEncryptionKey = env.OTP_ENCRYPTION_KEY;
+  if (
+    otpEncryptionKey !== undefined &&
+    (typeof otpEncryptionKey !== 'string' ||
+      Buffer.byteLength(otpEncryptionKey) !== 32)
+  ) {
+    throw new Error('OTP_ENCRYPTION_KEY must be exactly 32 bytes');
+  }
   const url = URL.parse(databaseUrl);
   if (
     !url ||
@@ -17,4 +25,12 @@ export function validateEnvironment(env: Record<string, unknown>) {
     throw new Error('DATABASE_URL must identify a PostgreSQL database');
   }
   return { ...env, PORT: port, DATABASE_URL: databaseUrl };
+}
+
+export function validateApplicationEnvironment(env: Record<string, unknown>) {
+  const validated = validateEnvironment(env);
+  if (typeof env.OTP_ENCRYPTION_KEY !== 'string') {
+    throw new Error('OTP_ENCRYPTION_KEY is required');
+  }
+  return validated;
 }

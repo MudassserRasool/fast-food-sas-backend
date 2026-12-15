@@ -30,7 +30,7 @@ import { PanelJwtStrategy } from './strategies/panel-jwt.strategy';
   ],
   controllers: [AuthController],
   providers: [AuthService, AuthRepository, PanelJwtStrategy],
-  exports: [AuthService],
+  exports: [AuthService, JwtModule],
 })
 export class AuthModule {}
 

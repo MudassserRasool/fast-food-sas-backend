@@ -1,10 +1,10 @@
 # FoodSaaS API
 
-| Endpoint | Access | Result |
-| --- | --- | --- |
+| Endpoint           | Access | Result                                                |
+| ------------------ | ------ | ----------------------------------------------------- |
 | GET /api/v1/health | Public | 200 with `{"success":true,"data":{"status":"ready"}}` |
-| GET /api/docs | Public | Swagger UI |
-| GET /api/docs-json | Public | OpenAPI JSON |
+| GET /api/docs      | Public | Swagger UI                                            |
+| GET /api/docs-json | Public | OpenAPI JSON                                          |
 
 When the database check fails, health returns 503 with `success: false`, `data: null` and an `error` containing `code: SERVICE_UNAVAILABLE`, a message and `requestId`. HTTP responses carry the same request ID in `X-Request-Id`.
 
@@ -14,15 +14,15 @@ Phase 1 defines the core tables and tenant composite keys in `schema.md`. Busine
 
 ## Panel authentication
 
-| Frontend operation | Endpoint | Access |
-| --- | --- | --- |
-| adminLogin, shopLogin | POST /api/v1/auth/login | Public email and password |
-| Refresh | POST /api/v1/auth/refresh | Refresh token |
-| Logout | POST /api/v1/auth/logout | Panel bearer token |
-| Own shop profile | GET, PATCH /api/v1/auth/shop/profile | Shopkeeper |
-| Admin session | GET /api/v1/auth/admin/session | Super admin |
-| Request password reset | POST /api/v1/auth/password-reset/request | Public email |
-| Complete password reset | POST /api/v1/auth/password-reset/complete | Token and new password |
+| Frontend operation      | Endpoint                                  | Access                    |
+| ----------------------- | ----------------------------------------- | ------------------------- |
+| adminLogin, shopLogin   | POST /api/v1/auth/login                   | Public email and password |
+| Refresh                 | POST /api/v1/auth/refresh                 | Refresh token             |
+| Logout                  | POST /api/v1/auth/logout                  | Panel bearer token        |
+| Own shop profile        | GET, PATCH /api/v1/auth/shop/profile      | Shopkeeper                |
+| Admin session           | GET /api/v1/auth/admin/session            | Super admin               |
+| Request password reset  | POST /api/v1/auth/password-reset/request  | Public email              |
+| Complete password reset | POST /api/v1/auth/password-reset/complete | Token and new password    |
 
 Panel login returns accessToken, refreshToken, expiresIn and a public user profile. Access tokens expire after 15 minutes. Refresh tokens rotate within a fixed seven-day family lifetime. Serialize refresh calls across tabs and requests. Refresh replay revokes the family. Logout revokes all sessions for the user. Profile writes accept only name. A request cannot override the authenticated shop through parameters, query or body fields.
 
@@ -38,20 +38,20 @@ A failed tone database insert removes its newly written file. Tone deletion chan
 
 ## Shop administration and tones
 
-| Frontend operation | Endpoint | Access |
-| --- | --- | --- |
-| listShops | GET /api/v1/shops?page=1&limit=20&status=approved | Super admin |
-| getShopBySlug | GET /api/v1/shops/public/:slug | Public |
-| getShop, own settings | GET /api/v1/shops/me | Shopkeeper |
-| updateShop | PATCH /api/v1/shops/:id or PATCH /api/v1/shops/me | Super admin or own shop |
-| approveShop, suspendShop, reactivateShop | POST /api/v1/shops/:id/status | Super admin |
-| setOtpMethod, setSuspensionOverride | PATCH /api/v1/shops/:id | Super admin |
-| getSettings, updateSettings | GET, PATCH /api/v1/admin/settings | Super admin |
-| listTones | GET /api/v1/tones | Panel users |
-| addTone | POST /api/v1/tones with multipart name and file | Super admin |
-| renameTone | PATCH /api/v1/tones/:id | Super admin |
-| deleteTone | DELETE /api/v1/tones/:id?replacementId=uuid | Super admin |
-| Tone playback | GET /api/v1/tones/:id/audio | Public |
+| Frontend operation                       | Endpoint                                          | Access                  |
+| ---------------------------------------- | ------------------------------------------------- | ----------------------- |
+| listShops                                | GET /api/v1/shops?page=1&limit=20&status=approved | Super admin             |
+| getShopBySlug                            | GET /api/v1/shops/public/:slug                    | Public                  |
+| getShop, own settings                    | GET /api/v1/shops/me                              | Shopkeeper              |
+| updateShop                               | PATCH /api/v1/shops/:id or PATCH /api/v1/shops/me | Super admin or own shop |
+| approveShop, suspendShop, reactivateShop | POST /api/v1/shops/:id/status                     | Super admin             |
+| setOtpMethod, setSuspensionOverride      | PATCH /api/v1/shops/:id                           | Super admin             |
+| getSettings, updateSettings              | GET, PATCH /api/v1/admin/settings                 | Super admin             |
+| listTones                                | GET /api/v1/tones                                 | Panel users             |
+| addTone                                  | POST /api/v1/tones with multipart name and file   | Super admin             |
+| renameTone                               | PATCH /api/v1/tones/:id                           | Super admin             |
+| deleteTone                               | DELETE /api/v1/tones/:id?replacementId=uuid       | Super admin             |
+| Tone playback                            | GET /api/v1/tones/:id/audio                       | Public                  |
 
 Status changes accept action (approve, suspend or reactivate) and reason for suspension. Suspension revokes existing shopkeeper sessions in the same transaction as the shop change and audit entry. A connected domain can be assigned only after a hostname is set. Shopkeeper profile updates omit admin-controlled domain, OTP and suspension fields.
 
@@ -59,18 +59,18 @@ List results contain data and pagination metadata within the JSON result. Tone u
 
 ## Menu and images
 
-| Frontend operation | Endpoint | Access |
-| --- | --- | --- |
-| listProducts | GET /api/v1/products | Shopkeeper |
-| getProduct | GET /api/v1/products/:id | Shopkeeper |
-| createProduct | POST /api/v1/products | Shopkeeper |
-| updateProduct | PATCH /api/v1/products/:id | Shopkeeper |
-| deleteProduct | DELETE /api/v1/products/:id | Shopkeeper |
-| Category management | GET, POST /api/v1/categories and GET, PATCH, DELETE /api/v1/categories/:id | Shopkeeper |
-| Storefront products | GET /api/v1/menu/:slug | Public under shop-state policy |
-| Upload image | POST /api/v1/products/:id/images with multipart file | Shopkeeper |
-| Reorder and set main | PATCH /api/v1/products/:id/images with ids and mainId | Shopkeeper |
-| Delete image | DELETE /api/v1/products/:id/images/:imageId | Shopkeeper |
+| Frontend operation   | Endpoint                                                                   | Access                         |
+| -------------------- | -------------------------------------------------------------------------- | ------------------------------ |
+| listProducts         | GET /api/v1/products                                                       | Shopkeeper                     |
+| getProduct           | GET /api/v1/products/:id                                                   | Shopkeeper                     |
+| createProduct        | POST /api/v1/products                                                      | Shopkeeper                     |
+| updateProduct        | PATCH /api/v1/products/:id                                                 | Shopkeeper                     |
+| deleteProduct        | DELETE /api/v1/products/:id                                                | Shopkeeper                     |
+| Category management  | GET, POST /api/v1/categories and GET, PATCH, DELETE /api/v1/categories/:id | Shopkeeper                     |
+| Storefront products  | GET /api/v1/menu/:slug                                                     | Public under shop-state policy |
+| Upload image         | POST /api/v1/products/:id/images with multipart file                       | Shopkeeper                     |
+| Reorder and set main | PATCH /api/v1/products/:id/images with ids and mainId                      | Shopkeeper                     |
+| Delete image         | DELETE /api/v1/products/:id/images/:imageId                                | Shopkeeper                     |
 
 Product input uses categoryId, priceMinor and prepTimeMinutes. The frontend adapter converts major-unit numeric prices to integer PKR minor units. List filters accept page, limit, categoryId, search and sort (name, price or newest). Public menu responses include image IDs, ordering, main flag and URLs under /api/v1/menu/:slug/products/:productId/images/:imageId. These URLs enforce current shop state and return Cache-Control no-store.
 
@@ -83,3 +83,24 @@ Create a batch with POST /api/v1/product-import. Upload the CSV and ZIP separate
 GET /api/v1/product-import/template downloads the exact CSV columns. GET /api/v1/product-import/prompt returns the menu conversion prompt. All import endpoints require a shopkeeper session and derive shop ownership from that session. Batches expire after one day. Replacing an upload invalidates validation. Validate again before commit if the source changes.
 
 An explicit valid product ID updates that shop's product. Duplicate names are row errors. Missing images generate warnings while the product imports. Existing product images are retained, and adding images cannot exceed the five-image limit. Newly written files are removed when commit fails. CSV limits are 2 MB and 1000 rows. ZIP limits are 10 MB compressed, 50 MB decompressed and 5 MB per image.
+
+## Customers, OTP and blocking
+
+| Operation                              | Endpoint                                              | Access                                            |
+| -------------------------------------- | ----------------------------------------------------- | ------------------------------------------------- |
+| Request code                           | POST /api/v1/public/shops/:slug/otp/request           | Public: phone                                     |
+| Verify code and start customer session | POST /api/v1/public/shops/:slug/otp/verify            | Public: phone, six-digit code, optional name      |
+| Read own customer profile              | GET /api/v1/customers/me                              | Customer bearer token                             |
+| Customer logout                        | POST /api/v1/customers/logout                         | Customer bearer token                             |
+| List and search customers              | GET /api/v1/shop/customers?page=1&limit=20&search=ali | Own shopkeeper session                            |
+| List pending manual codes              | GET /api/v1/shop/otp-requests?page=1&limit=20         | Own shopkeeper session                            |
+| Reveal a manual code                   | GET /api/v1/shop/otp-requests/:requestId/reveal       | Own shopkeeper session                            |
+| Block number                           | POST /api/v1/blocked-numbers                          | Own shopkeeper session; phone and required reason |
+| List blocks                            | GET /api/v1/blocked-numbers?page=1&limit=20           | Own shopkeeper session                            |
+| Unblock number                         | DELETE /api/v1/blocked-numbers/:phone                 | Own shopkeeper session                            |
+
+Customer tokens have a separate `food-saas-customer` audience and a 24-hour lifetime. Customer rows and sessions are scoped to the issuing shop. Pending or suspended shops cannot issue codes. A blocked phone is rejected at request and verification with `CUSTOMER_BLOCKED` and the saved reason. Phase 7 also applies the block check to checkout.
+
+Manual codes are six digits, expire after five minutes and permit five failed attempts. Ciphertext uses AES-256-GCM with the 32-byte `OTP_ENCRYPTION_KEY`; the code is erased on replacement, use, expiry or lockout. The list shows only pending request references and phone numbers; reveal returns the code only to the authenticated shopkeeper. SMS uses Twilio Verify configured with `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_VERIFY_SERVICE_SID`.
+
+OTP limits are five requests per shop and phone per hour, twenty per IP per hour, and a 60-second resend cooldown. A new request invalidates any earlier pending request. Failed manual attempts are committed before returning an error; a fifth failure locks the request. SMS provider failures mark issuance failed, while verification timeouts restore the request for retry without counting an attempt. Expired ciphertext is cleared by the minute cleanup task. Store one stable encryption key in the secret manager; rotating it makes pending manual codes unreadable, so wait until all five-minute requests have expired before rotation.
