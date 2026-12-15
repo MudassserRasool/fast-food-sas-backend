@@ -8,10 +8,12 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { AuthRepository } from './auth.repository';
 import { PanelJwtStrategy } from './strategies/panel-jwt.strategy';
+import { RealtimeModule } from '../../core/realtime/realtime.module';
 
 @Module({
   imports: [
     DatabaseModule,
+    RealtimeModule,
     MailerModule,
     PassportModule,
     JwtModule.registerAsync({

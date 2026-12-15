@@ -17,6 +17,7 @@ import { BlockedNumberModule } from './modules/blocked-number/blocked-number.mod
 import { CustomerModule } from './modules/customer/customer.module';
 import { OtpModule } from './modules/otp/otp.module';
 import { OrderModule } from './modules/order/order.module';
+import { RealtimeModule } from './core/realtime/realtime.module';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { OrderModule } from './modules/order/order.module';
     CustomerModule,
     OtpModule,
     OrderModule,
+    RealtimeModule,
     ToneModule,
     PlatformSettingsModule,
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]),

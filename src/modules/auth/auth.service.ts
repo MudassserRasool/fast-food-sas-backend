@@ -15,6 +15,7 @@ import {
 } from '../../common/constants/access';
 import { AuthRepository } from './auth.repository';
 import { User } from '../user/entities/user.entity';
+import { RealtimeService } from '../../core/realtime/realtime.service';
 
 export interface PanelIdentity {
   userId: string;
@@ -29,6 +30,7 @@ export class AuthService {
     private readonly repository: AuthRepository,
     private readonly jwt: JwtService,
     private readonly mailer: MailerService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   private digest(token: string) {
@@ -48,6 +50,7 @@ export class AuthService {
         : null;
       if (!shop || shop.status === ShopStatus.Suspended) {
         await this.repository.revokeUser(user.id);
+        this.realtime.disconnectUser(user.id);
         throw new ForbiddenException({
           code: ErrorCode.ShopSuspended,
           message: 'Shop is suspended',
@@ -187,6 +190,7 @@ export class AuthService {
 
   async logout(identity: PanelIdentity) {
     await this.repository.revokeUser(identity.userId);
+    this.realtime.disconnectUser(identity.userId);
     return { loggedOut: true };
   }
 }

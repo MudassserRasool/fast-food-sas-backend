@@ -76,6 +76,7 @@ describe('OrderService', () => {
       createUpload: jest
         .fn()
         .mockResolvedValue({ id: 'upload', expires_at: new Date() }),
+      toneForShop: jest.fn().mockResolvedValue(null),
     } as unknown as jest.Mocked<OrderRepository>;
     customers = {
       recordOrderCustomer: jest.fn(),
@@ -98,6 +99,7 @@ describe('OrderService', () => {
           .fn()
           .mockReturnValue('0123456789abcdef0123456789abcdef'),
       } as unknown as ConfigService,
+      { publish: jest.fn(), disconnectGuestOrder: jest.fn() } as never,
     );
   });
 

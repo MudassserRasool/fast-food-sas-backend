@@ -27,6 +27,7 @@ import {
   StorageService,
   StorageVisibility,
 } from '../../core/storage/storage.service';
+import { RealtimeService } from '../../core/realtime/realtime.service';
 import {
   ORDER_LIMITS,
   OrderStatus,
@@ -59,6 +60,7 @@ export class OrderService {
     private readonly storage: StorageService,
     private readonly shareLinks: ShareLinkService,
     private readonly config: ConfigService,
+    private readonly realtime: RealtimeService,
   ) {
     this.apiUrl = (
       config.get<string>('PUBLIC_API_URL') ?? 'http://localhost:3001/api/v1'
@@ -311,6 +313,17 @@ export class OrderService {
           context,
         );
 
+      context.afterCommit?.(() =>
+        this.realtime.publish('order.created', {
+          shopId: shop.id,
+          orderId: String(order.id),
+          status: OrderStatus.Pending,
+          paymentStatus,
+          revision: 1,
+          toneId: shop.notification_tone_id,
+        }),
+      );
+
       const proofUrl = upload ? this.proofUrl(upload.file_path) : null;
       const result = {
         orderId: String(order.id),
@@ -426,6 +439,17 @@ export class OrderService {
         context.manager,
       );
       if (!updated) throw new NotFoundException('Order not found');
+      const toneId = await this.repository.toneForShop(shopId, context.manager);
+      context.afterCommit?.(() =>
+        this.realtime.publish('order.updated', {
+          shopId,
+          orderId,
+          status: next,
+          paymentStatus: String(updated.payment_status),
+          revision: Number(updated.revision),
+          toneId,
+        }),
+      );
       return {
         ...(await this.detailView(shopId, updated, context)),
         paymentUnconfirmed:
@@ -486,7 +510,24 @@ export class OrderService {
         },
         context,
       );
-      return this.getShopOrder(shopId, orderId);
+      const updated = await this.repository.getOrder(
+        shopId,
+        orderId,
+        context.manager,
+      );
+      if (!updated) throw new NotFoundException('Order not found');
+      const toneId = await this.repository.toneForShop(shopId, context.manager);
+      context.afterCommit?.(() =>
+        this.realtime.publish('order.updated', {
+          shopId,
+          orderId,
+          status: String(updated.status),
+          paymentStatus: String(updated.payment_status),
+          revision: Number(updated.revision),
+          toneId,
+        }),
+      );
+      return this.detailView(shopId, updated, context);
     });
   }
 
@@ -542,7 +583,24 @@ export class OrderService {
         },
         context,
       );
-      return this.getShopOrder(shopId, orderId);
+      const updated = await this.repository.getOrder(
+        shopId,
+        orderId,
+        context.manager,
+      );
+      if (!updated) throw new NotFoundException('Order not found');
+      const toneId = await this.repository.toneForShop(shopId, context.manager);
+      context.afterCommit?.(() =>
+        this.realtime.publish('order.payment_updated', {
+          shopId,
+          orderId,
+          status: String(updated.status),
+          paymentStatus: next,
+          revision: Number(updated.revision),
+          toneId,
+        }),
+      );
+      return this.detailView(shopId, updated, context);
     });
   }
 
@@ -605,6 +663,17 @@ export class OrderService {
           },
         },
         context,
+      );
+      const toneId = await this.repository.toneForShop(shopId, context.manager);
+      context.afterCommit?.(() =>
+        this.realtime.publish('order.payment_updated', {
+          shopId,
+          orderId,
+          status: String(locked.status),
+          paymentStatus: PaymentStatus.AwaitingConfirmation,
+          revision: Number(locked.revision) + 1,
+          toneId,
+        }),
       );
       return this.getGuestOrCustomerOrder(
         locked,
@@ -678,6 +747,7 @@ export class OrderService {
         },
         context,
       );
+      context.afterCommit?.(() => this.realtime.disconnectGuestOrder(orderId));
       return { revoked: true };
     });
   }

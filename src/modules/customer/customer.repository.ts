@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { Customer } from './entities/customer.entity';
-import type { TransactionContext } from '../../core/database/transaction-context';
+import {
+  runWithTransaction,
+  type TransactionContext,
+} from '../../core/database/transaction-context';
 
 export interface CustomerSessionRecord {
   id: string;
@@ -109,6 +112,6 @@ export class CustomerRepository {
   }
 
   async transaction<T>(work: (context: TransactionContext) => Promise<T>) {
-    return this.database.transaction((manager) => work({ manager }));
+    return runWithTransaction(this.database, work);
   }
 }

@@ -1,12 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
-import type { TransactionContext } from '../../core/database/transaction-context';
+import {
+  runWithTransaction,
+  type TransactionContext,
+} from '../../core/database/transaction-context';
 import type { OrderStatus, PaymentStatus } from './order.constants';
 
 export interface CheckoutShop {
   id: string;
   status: string;
   whatsapp_number: string | null;
+  notification_tone_id: string | null;
 }
 
 export interface CheckoutProduct {
@@ -34,12 +38,12 @@ export class OrderRepository {
   constructor(private readonly database: DataSource) {}
 
   transaction<T>(work: (context: TransactionContext) => Promise<T>) {
-    return this.database.transaction((manager) => work({ manager }));
+    return runWithTransaction(this.database, work);
   }
 
   async shopBySlug(slug: string, manager: EntityManager, lock = false) {
     const rows = await manager.query<CheckoutShop[]>(
-      `SELECT id,status,whatsapp_number FROM shops WHERE slug=$1 AND deleted_at IS NULL${lock ? ' FOR SHARE' : ''}`,
+      `SELECT id,status,whatsapp_number,notification_tone_id FROM shops WHERE slug=$1 AND deleted_at IS NULL${lock ? ' FOR SHARE' : ''}`,
       [slug],
     );
     return rows[0];
@@ -54,6 +58,14 @@ export class OrderRepository {
        ORDER BY p.id FOR UPDATE OF p`,
       [shopId, ids],
     );
+  }
+
+  async toneForShop(shopId: string, manager: EntityManager) {
+    const rows = await manager.query<{ notification_tone_id: string | null }[]>(
+      'SELECT notification_tone_id FROM shops WHERE id=$1',
+      [shopId],
+    );
+    return rows[0]?.notification_tone_id ?? null;
   }
 
   async reserveIdempotency(

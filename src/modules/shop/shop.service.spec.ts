@@ -35,9 +35,14 @@ describe('ShopService', () => {
         .fn()
         .mockResolvedValue({ defaultSuspensionMode: SuspensionMode.Offline }),
     } as unknown as jest.Mocked<PlatformSettingsService>;
-    service = new ShopService(repository, settings, {
-      get: jest.fn(),
-    } as unknown as ToneService);
+    service = new ShopService(
+      repository,
+      settings,
+      {
+        get: jest.fn(),
+      } as unknown as ToneService,
+      { publish: jest.fn(), disconnectShop: jest.fn() } as never,
+    );
   });
 
   it('returns a shop by ID', async () => {

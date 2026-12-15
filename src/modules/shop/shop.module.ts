@@ -6,9 +6,16 @@ import { AuthModule } from '../auth/auth.module';
 import { ShopController } from './shop.controller';
 import { ShopRepository } from './shop.repository';
 import { ShopService } from './shop.service';
+import { RealtimeModule } from '../../core/realtime/realtime.module';
 
 @Module({
-  imports: [DatabaseModule, AuthModule, PlatformSettingsModule, ToneModule],
+  imports: [
+    DatabaseModule,
+    AuthModule,
+    PlatformSettingsModule,
+    ToneModule,
+    RealtimeModule,
+  ],
   controllers: [ShopController],
   providers: [ShopService, ShopRepository],
   exports: [ShopService],

@@ -17,6 +17,7 @@ import {
   randomInt,
 } from 'node:crypto';
 import { normalizePhone } from '../../common/utils/phone';
+import { RealtimeService } from '../../core/realtime/realtime.service';
 import { BlockedNumberService } from '../blocked-number/blocked-number.service';
 import { CustomerService } from '../customer/customer.service';
 import { OtpRepository } from './otp.repository';
@@ -32,6 +33,7 @@ export class OtpService {
     private readonly config: ConfigService,
     @Inject(VERIFY_PROVIDER)
     private readonly sms: VerifyProvider,
+    private readonly realtime: RealtimeService,
   ) {}
 
   async request(shopId: string, rawPhone: string, ip: string) {
@@ -78,7 +80,11 @@ export class OtpService {
         ipHash,
         context,
       );
-      return { request, method: currentShop.otp_method };
+      return {
+        request,
+        method: currentShop.otp_method,
+        toneId: currentShop.notification_tone_id,
+      };
     });
 
     const { request } = issued;
@@ -94,6 +100,11 @@ export class OtpService {
         throw error;
       }
     }
+    this.realtime.publish('otp.requested', {
+      shopId,
+      requestId: request.id,
+      toneId: issued.toneId,
+    });
     return { requestId: request.id, expiresIn: 300, delivery: request.method };
   }
 

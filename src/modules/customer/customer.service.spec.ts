@@ -16,7 +16,9 @@ describe('CustomerService', () => {
   const jwt = {
     signAsync: jest.fn().mockResolvedValue('token'),
   } as unknown as JwtService;
-  const service = new CustomerService(repository, jwt);
+  const service = new CustomerService(repository, jwt, {
+    disconnectCustomerSession: jest.fn(),
+  } as never);
   const future = new Date(Date.now() + 60_000);
 
   beforeEach(() => jest.clearAllMocks());

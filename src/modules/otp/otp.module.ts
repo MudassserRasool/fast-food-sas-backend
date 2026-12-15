@@ -8,9 +8,15 @@ import { OtpPanelController } from './otp-panel.controller';
 import { OtpCleanupScheduler } from './otp-cleanup.scheduler';
 import { OtpRepository } from './otp.repository';
 import { OtpService, VERIFY_PROVIDER } from './otp.service';
+import { RealtimeModule } from '../../core/realtime/realtime.module';
 
 @Module({
-  imports: [DatabaseModule, CustomerModule, BlockedNumberModule],
+  imports: [
+    DatabaseModule,
+    CustomerModule,
+    BlockedNumberModule,
+    RealtimeModule,
+  ],
   controllers: [OtpController, OtpPanelController],
   providers: [
     OtpRepository,

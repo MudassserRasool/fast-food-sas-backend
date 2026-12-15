@@ -7,6 +7,7 @@ import { StorageModule } from '../../core/storage/storage.module';
 import { AuthModule } from '../auth/auth.module';
 import { CustomerModule } from '../customer/customer.module';
 import { BlockedNumberModule } from '../blocked-number/blocked-number.module';
+import { RealtimeModule } from '../../core/realtime/realtime.module';
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { BlockedNumberModule } from '../blocked-number/blocked-number.module';
     AuthModule,
     CustomerModule,
     BlockedNumberModule,
+    RealtimeModule,
   ],
   controllers: [OrderController],
   providers: [OrderService, OrderRepository],

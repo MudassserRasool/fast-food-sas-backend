@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
-import type { TransactionContext } from '../../core/database/transaction-context';
+import {
+  runWithTransaction,
+  type TransactionContext,
+} from '../../core/database/transaction-context';
 
 export interface OtpRequest {
   id: string;
@@ -21,20 +24,27 @@ export class OtpRepository {
   constructor(private readonly database: DataSource) {}
 
   transaction<T>(work: (context: TransactionContext) => Promise<T>) {
-    return this.database.transaction((manager) => work({ manager }));
+    return runWithTransaction(this.database, work);
   }
 
   async shop(shopId: string, manager?: EntityManager) {
     const rows = (await (manager ?? this.database.manager).query(
-      `SELECT id, status, otp_method FROM shops WHERE id = $1 AND deleted_at IS NULL${manager ? ' FOR SHARE' : ''}`,
+      `SELECT id, status, otp_method, notification_tone_id FROM shops WHERE id = $1 AND deleted_at IS NULL${manager ? ' FOR SHARE' : ''}`,
       [shopId],
     )) as unknown as {
       id: string;
       status: string;
       otp_method: 'manual' | 'sms';
+      notification_tone_id: string | null;
     }[];
     return rows[0] as
-      { id: string; status: string; otp_method: 'manual' | 'sms' } | undefined;
+      | {
+          id: string;
+          status: string;
+          otp_method: 'manual' | 'sms';
+          notification_tone_id: string | null;
+        }
+      | undefined;
   }
 
   async shopBySlug(slug: string) {

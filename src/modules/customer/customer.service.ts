@@ -3,6 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import { CustomerRepository } from './customer.repository';
 import type { TransactionContext } from '../../core/database/transaction-context';
 import type { CustomerOrderRecord } from './customer.repository';
+import { RealtimeService } from '../../core/realtime/realtime.service';
 
 export interface CustomerIdentity {
   customerId: string;
@@ -15,6 +16,7 @@ export class CustomerService {
   constructor(
     private readonly repository: CustomerRepository,
     private readonly jwt: JwtService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   async list(shopId: string, page: number, limit: number, search?: string) {
@@ -104,6 +106,7 @@ export class CustomerService {
 
   async logout(identity: CustomerIdentity) {
     await this.repository.revoke(identity.shopId, identity.sessionId);
+    this.realtime.disconnectCustomerSession(identity.sessionId);
     return { loggedOut: true };
   }
 }

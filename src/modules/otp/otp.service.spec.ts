@@ -77,7 +77,9 @@ describe('OtpService', () => {
       OTP_ENCRYPTION_KEY: key,
       JWT_SECRET: 'secret',
     });
-    service = new OtpService(repo, blocked, customers, config, sms);
+    service = new OtpService(repo, blocked, customers, config, sms, {
+      publish: jest.fn(),
+    } as never);
   });
 
   async function requestedCode() {

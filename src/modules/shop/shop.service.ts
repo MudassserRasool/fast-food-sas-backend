@@ -19,6 +19,7 @@ import {
 } from '../../common/constants/shop-state';
 import { resolveShopState } from '../../common/utils/shop-state';
 import { Shop } from './entities/shop.entity';
+import { RealtimeService } from '../../core/realtime/realtime.service';
 
 @Injectable()
 export class ShopService {
@@ -26,6 +27,7 @@ export class ShopService {
     private readonly repository: ShopRepository,
     private readonly settings: PlatformSettingsService,
     private readonly tones: ToneService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   create(input: CreateShopDto) {
@@ -159,6 +161,21 @@ export class ShopService {
     ) {
       throw new ConflictException('Shop status transition is not allowed');
     }
-    return this.get(id);
+    const updated = await this.get(id);
+    const settings = await this.settings.get();
+    const state = resolveShopState(
+      updated.status,
+      updated.suspensionModeOverride as SuspensionMode | null,
+      (settings?.defaultSuspensionMode as SuspensionMode | undefined) ??
+        SuspensionMode.BlockCheckout,
+    );
+    this.realtime.publish('shop.state_changed', {
+      shopId: id,
+      toneId: updated.notificationToneId,
+      state,
+    });
+    if (updated.status === ShopStatus.Suspended)
+      this.realtime.disconnectShop(id);
+    return updated;
   }
 }

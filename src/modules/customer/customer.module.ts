@@ -7,9 +7,10 @@ import { CustomerRepository } from './customer.repository';
 import { CustomerService } from './customer.service';
 import { CustomerController } from './customer.controller';
 import { CustomerPanelController } from './customer-panel.controller';
+import { RealtimeModule } from '../../core/realtime/realtime.module';
 
 @Module({
-  imports: [DatabaseModule, AuthModule, PassportModule],
+  imports: [DatabaseModule, AuthModule, PassportModule, RealtimeModule],
   controllers: [CustomerController, CustomerPanelController],
   providers: [CustomerRepository, CustomerService, CustomerJwtStrategy],
   exports: [CustomerService],

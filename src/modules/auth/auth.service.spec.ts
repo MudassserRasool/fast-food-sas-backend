@@ -41,7 +41,9 @@ describe('AuthService', () => {
     mailer = {
       sendPasswordReset: jest.fn(),
     } as unknown as jest.Mocked<MailerService>;
-    service = new AuthService(repository, jwt, mailer);
+    service = new AuthService(repository, jwt, mailer, {
+      disconnectUser: jest.fn(),
+    } as never);
     user = {
       id: 'user',
       email: 'panel@fixture.invalid',
