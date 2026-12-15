@@ -6,11 +6,22 @@ import type { Server } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Readable } from 'node:stream';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/config/configure-app';
 import { resetTestDatabase } from './reset-database';
+
+function parsePdf(
+  response: Readable,
+  callback: (error: Error | null, body?: Buffer) => void,
+) {
+  const chunks: Buffer[] = [];
+  response.on('data', (chunk: Buffer) => chunks.push(Buffer.from(chunk)));
+  response.on('end', () => callback(null, Buffer.concat(chunks)));
+  response.on('error', callback);
+}
 
 describe('Orders HTTP', () => {
   let app: INestApplication;
@@ -157,6 +168,97 @@ describe('Orders HTTP', () => {
       'payment.confirmed',
       'order.status_changed',
     ]);
+  });
+
+  it('generates, regenerates, reissues, and revokes a real revision-matched PDF receipt', async () => {
+    const order = await request(app.getHttpServer() as Server)
+      .post('/api/v1/public/shops/orders-one/orders')
+      .set('Idempotency-Key', 'receipt-lifecycle-0001')
+      .send({
+        items: [{ productId: firstProduct, quantity: 1 }],
+        paymentMethod: 'cod',
+        phone: '03001234001',
+        name: 'Receipt Customer',
+      })
+      .expect(201);
+    const orderId = order.body.data.orderId as string;
+
+    const generated = await request(app.getHttpServer() as Server)
+      .post(`/api/v1/orders/${orderId}/receipt`)
+      .set('Authorization', `Bearer ${firstShopToken}`)
+      .expect(201);
+    const firstToken = (generated.body.data.shareUrl as string)
+      .split('/')
+      .pop();
+    expect(firstToken).toBeDefined();
+    expect(generated.body.data.orderRevision).toBe(1);
+    expect(typeof generated.body.data.shareTokenHash).toBe('undefined');
+    const receipt = await request(app.getHttpServer() as Server)
+      .get(`/api/v1/public/receipts/${firstToken}`)
+      .buffer()
+      .parse(parsePdf)
+      .expect(200)
+      .expect('Content-Type', /application\/pdf/);
+    expect(
+      Buffer.from(receipt.body as Uint8Array)
+        .subarray(0, 5)
+        .toString(),
+    ).toBe('%PDF-');
+
+    await request(app.getHttpServer() as Server)
+      .get(`/api/v1/orders/${orderId}/receipt`)
+      .set('Authorization', `Bearer ${secondShopToken}`)
+      .expect(404);
+    await request(app.getHttpServer() as Server)
+      .patch(`/api/v1/orders/${orderId}/status`)
+      .set('Authorization', `Bearer ${firstShopToken}`)
+      .send({ status: 'in_progress' })
+      .expect(200);
+    const regenerate = () =>
+      request(app.getHttpServer() as Server)
+        .post(`/api/v1/orders/${orderId}/receipt/regenerate`)
+        .set('Authorization', `Bearer ${firstShopToken}`)
+        .expect(201);
+    const regenerated = await Promise.all([regenerate(), regenerate()]);
+    for (const result of regenerated) {
+      expect(result.body.data.orderRevision).toBe(2);
+      expect(result.body.data.shareUrl).toBeNull();
+    }
+    await request(app.getHttpServer() as Server)
+      .get(`/api/v1/public/receipts/${firstToken}`)
+      .expect(200);
+
+    const reissued = await request(app.getHttpServer() as Server)
+      .post(`/api/v1/orders/${orderId}/receipt/reissue`)
+      .set('Authorization', `Bearer ${firstShopToken}`)
+      .expect(201);
+    const secondToken = (reissued.body.data.shareUrl as string)
+      .split('/')
+      .pop();
+    expect(secondToken).not.toBe(firstToken);
+    await request(app.getHttpServer() as Server)
+      .get(`/api/v1/public/receipts/${firstToken}`)
+      .expect(404);
+    await database.query(
+      "UPDATE receipts SET expires_at=now()-interval '1 second' WHERE order_id=$1",
+      [orderId],
+    );
+    await request(app.getHttpServer() as Server)
+      .get(`/api/v1/public/receipts/${secondToken}`)
+      .expect(404);
+    const renewed = await request(app.getHttpServer() as Server)
+      .post(`/api/v1/orders/${orderId}/receipt/regenerate`)
+      .set('Authorization', `Bearer ${firstShopToken}`)
+      .expect(201);
+    const thirdToken = (renewed.body.data.shareUrl as string).split('/').pop();
+    expect(thirdToken).not.toBe(secondToken);
+    await request(app.getHttpServer() as Server)
+      .delete(`/api/v1/orders/${orderId}/receipt`)
+      .set('Authorization', `Bearer ${firstShopToken}`)
+      .expect(200);
+    await request(app.getHttpServer() as Server)
+      .get(`/api/v1/public/receipts/${thirdToken}`)
+      .expect(404);
   });
 
   it('rejects blocked customers, suspended shops, out-of-stock items and cross-shop products', async () => {

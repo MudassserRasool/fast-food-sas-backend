@@ -132,3 +132,16 @@ Order list filters include status, paymentStatus, search, from and to. Date filt
 Connect a Socket.IO client to the `/realtime` namespace and pass the current bearer access token in the handshake `auth.token` field. Guests instead pass `auth.orderId` and `auth.guestOrderToken`. The server derives panel shop rooms from the active session and validates guest tokens against the referenced order. Authenticated customers may request an order room with `order.watch` for an order they own. Never choose a shop room from client input. Refresh the corresponding HTTP resource after every initial connection or reconnect.
 
 The server emits `order.created`, `order.updated`, `order.payment_updated`, `otp.requested`, and `shop.state_changed` after successful persistence. Payloads include `shopId` and `toneId`; order events also include the order reference and relevant state/revision fields. OTP notifications expose only `requestId`, never a phone or code. Shop events reach that shop's panel and platform administrators. Order events reach that shop's panel and authorized order room. Logout, shop suspension, and credential revocation close affected sockets. A principal may hold at most five simultaneous sockets.
+
+## Receipts
+
+| Operation | Endpoint | Access |
+| --- | --- | --- |
+| Generate current receipt | `POST /api/v1/orders/:id/receipt` | Own shopkeeper |
+| Read receipt metadata | `GET /api/v1/orders/:id/receipt` | Own shopkeeper |
+| Regenerate latest PDF | `POST /api/v1/orders/:id/receipt/regenerate` | Own shopkeeper |
+| Reissue share link | `POST /api/v1/orders/:id/receipt/reissue` | Own shopkeeper |
+| Revoke share link | `DELETE /api/v1/orders/:id/receipt` | Own shopkeeper |
+| Open or download PDF | `GET /api/v1/public/receipts/:token` | Active receipt token |
+
+Receipts include shop details and logo when readable, order date and number, customer details, line items, totals, payment method and current payment/order status, estimate, and the order revision. PDF files are private. The database stores only a SHA-256 hash of a random share token. New links expire after 30 days. Regeneration preserves a still-valid link and expiry while rendering the latest revision; reissue rotates the link, and revoke invalidates it. The public route returns an inline PDF with no-store caching.
