@@ -1,42 +1,130 @@
-import {
-  Controller,
-  Get,
-  Post,
-  Body,
-  Patch,
-  Param,
-  Delete,
-} from '@nestjs/common';
-import { ShopService } from './shop.service';
+import { OwnShopDto } from './dto/own-shop.dto';
+import { TenantGuard } from '../../common/guards/tenant.guard';
+import { ListShopsDto } from './dto/list-shops.dto';
 import { CreateShopDto } from './dto/create-shop.dto';
 import { UpdateShopDto } from './dto/update-shop.dto';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Patch,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiProperty,
+  ApiTags,
+} from '@nestjs/swagger';
+import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { ShopService } from './shop.service';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { Role } from '../../common/constants/access';
+import type { PanelIdentity } from '../auth/auth.service';
 
-@Controller('shop')
+class ShopTransitionDto {
+  @ApiProperty({ enum: ['approve', 'suspend', 'reactivate'] })
+  @IsIn(['approve', 'suspend', 'reactivate'])
+  action!: 'approve' | 'suspend' | 'reactivate';
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  reason?: string;
+}
+
+@ApiTags('Shops')
+@Controller('shops')
 export class ShopController {
-  constructor(private readonly shopService: ShopService) {}
+  constructor(private readonly shops: ShopService) {}
+
+  @Get('me')
+  @UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
+  @Roles(Role.Shopkeeper)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Read own shop profile (shopkeeper)' })
+  own(@Req() request: { user: PanelIdentity }) {
+    return this.shops.get(request.user.shopId!);
+  }
+
+  @Patch('me')
+  @UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
+  @Roles(Role.Shopkeeper)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Update own shop profile (shopkeeper)' })
+  updateOwn(
+    @Req() request: { user: PanelIdentity },
+    @Body() input: OwnShopDto,
+  ) {
+    return this.shops.update(request.user.shopId!, input);
+  }
 
   @Post()
-  create(@Body() createShopDto: CreateShopDto) {
-    return this.shopService.create(createShopDto);
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SuperAdmin)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Onboard a shop (super admin)' })
+  create(@Body() input: CreateShopDto) {
+    return this.shops.create(input);
   }
 
   @Get()
-  findAll() {
-    return this.shopService.findAll();
-  }
-
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.shopService.findOne(+id);
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SuperAdmin)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'List shops with order and customer counts (super admin)',
+  })
+  list(@Query() query: ListShopsDto) {
+    return this.shops.list(query.page, query.limit, query.status);
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateShopDto: UpdateShopDto) {
-    return this.shopService.update(+id, updateShopDto);
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SuperAdmin)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Edit shop and domain settings (super admin)' })
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() input: UpdateShopDto) {
+    return this.shops.update(id, input);
   }
 
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.shopService.remove(+id);
+  @Get('public/domain')
+  @ApiOperation({ summary: 'Resolve a connected storefront hostname (public)' })
+  publicDomain(@Query('hostname') hostname: string) {
+    return this.shops.publicByDomain(hostname);
+  }
+
+  @Get('public/:slug')
+  @ApiOperation({ summary: 'Resolve a storefront slug (public)' })
+  publicSlug(@Param('slug') slug: string) {
+    return this.shops.publicBySlug(slug);
+  }
+
+  @Post(':id/status')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SuperAdmin)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Approve, suspend or reactivate a shop (super admin)',
+  })
+  transition(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: ShopTransitionDto,
+    @Req() request: { user: PanelIdentity },
+  ) {
+    return this.shops.transition(
+      id,
+      input.action,
+      input.reason,
+      request.user.userId,
+    );
   }
 }

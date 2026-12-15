@@ -14,4 +14,15 @@ describe('DatabaseService', () => {
     await service.onApplicationShutdown();
     expect(database.destroy).toHaveBeenCalledTimes(1);
   });
+  it('bounds a stalled readiness check', async () => {
+    jest.useFakeTimers();
+    database.query.mockImplementationOnce(() => new Promise(() => {}));
+    try {
+      const result = expect(service.check()).rejects.toThrow('timed out');
+      await jest.advanceTimersByTimeAsync(1500);
+      await result;
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

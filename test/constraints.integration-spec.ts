@@ -1,3 +1,4 @@
+import { resetTestDatabase } from './reset-database';
 import { seed } from '../scripts/seed';
 import { DataSource } from 'typeorm';
 import { databaseOptions } from '../src/core/database/database-options';
@@ -9,6 +10,7 @@ describe('Core constraints', () => {
     database = await new DataSource(
       databaseOptions({ DATABASE_URL: testDatabaseUrl() }),
     ).initialize();
+    await resetTestDatabase(database);
     await database.runMigrations();
     await database.query(
       "INSERT INTO shops (id,slug,name,owner_name) VALUES ('10000000-0000-4000-8000-000000000001','constraint-a','A','A'), ('10000000-0000-4000-8000-000000000002','constraint-b','B','B')",

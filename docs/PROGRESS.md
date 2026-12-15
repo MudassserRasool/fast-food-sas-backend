@@ -33,3 +33,11 @@ Phase 2 coverage includes AuthService, RolesGuard, TenantGuard, JwtAuthGuard and
 Phase 2 HTTP tests now cover login, tenant input rejection on reads and writes, admin denial, suspension and reactivation of an existing session, concurrent refresh replay, expired access tokens and password-reset expiry and reuse. Local HTTP suite passes 14 tests. Unit coverage passes with 100% lines across the scoped files and 87.5% branches in AuthService. Controller and Passport strategy tests have been added for the final phase gate.
 
 Final Phase 2 local verification includes 51 unit tests, 15 HTTP tests and 24 migration/constraint integration tests against the existing PostgreSQL container. HTTP checks also prove password-reset request throttling. Session and reset entity columns are checked against the migrated database alongside the core entities.
+
+GitHub Actions run 49553425701 passed all five checks for Phase 2 commit 3a668b6.
+
+## Phase 3 · Shops, platform administration, storage and tones
+
+In progress on feat/phase-03-shops-storage.
+
+Phase 3 local verification now passes 128 unit tests with coverage thresholds met, 25 HTTP tests and 24 PostgreSQL integration tests. Health checks remain bounded at 1.5 seconds while general database operations permit 30 seconds. Integration tests reset only the dedicated food_test schema before migration checks, allowing recovery from interrupted fixture cleanup.

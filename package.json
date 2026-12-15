@@ -41,6 +41,7 @@
     "bcrypt": "^6.0.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
+    "libphonenumber-js": "^1.13.18",
     "nodemailer": "^10.6.7",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
@@ -94,7 +95,12 @@
       "modules/auth/auth.service.ts",
       "common/guards/*.ts",
       "!common/guards/*.spec.ts",
-      "core/mailer/mailer.service.ts"
+      "core/mailer/mailer.service.ts",
+      "modules/shop/shop.service.ts",
+      "modules/tone/tone.service.ts",
+      "modules/platform-settings/platform-settings.service.ts",
+      "core/storage/storage.service.ts",
+      "core/storage/share-link.service.ts"
     ],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node",
@@ -123,6 +129,26 @@
       },
       "./src/common/guards/jwt-auth.guard.ts": {
         "lines": 85
+      },
+      "./src/modules/shop/shop.service.ts": {
+        "lines": 85,
+        "branches": 80
+      },
+      "./src/modules/tone/tone.service.ts": {
+        "lines": 85,
+        "branches": 80
+      },
+      "./src/modules/platform-settings/platform-settings.service.ts": {
+        "lines": 85,
+        "branches": 80
+      },
+      "./src/core/storage/storage.service.ts": {
+        "lines": 85,
+        "branches": 80
+      },
+      "./src/core/storage/share-link.service.ts": {
+        "lines": 85,
+        "branches": 80
       }
     },
     "coverageProvider": "v8"

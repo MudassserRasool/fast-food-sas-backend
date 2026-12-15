@@ -1,3 +1,6 @@
+import { ShopModule } from './modules/shop/shop.module';
+import { ToneModule } from './modules/tone/tone.module';
+import { PlatformSettingsModule } from './modules/platform-settings/platform-settings.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
@@ -13,6 +16,9 @@ import { DatabaseModule } from './core/database/database.module';
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnvironment }),
     DatabaseModule,
     AuthModule,
+    ShopModule,
+    ToneModule,
+    PlatformSettingsModule,
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]),
   ],
   controllers: [AppController],

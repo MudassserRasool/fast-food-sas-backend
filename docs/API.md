@@ -27,3 +27,32 @@ Phase 1 defines the core tables and tenant composite keys in `schema.md`. Busine
 Panel login returns accessToken, refreshToken, expiresIn and a public user profile. Access tokens expire after 15 minutes. Refresh tokens rotate within a fixed seven-day family lifetime. Serialize refresh calls across tabs and requests. Refresh replay revokes the family. Logout revokes all sessions for the user. Profile writes accept only name. A request cannot override the authenticated shop through parameters, query or body fields.
 
 Configure SMTP_URL, MAIL_FROM and PASSWORD_RESET_URL for password reset delivery. Reset tokens expire after 30 minutes and are consumed once. A password change revokes existing panel sessions.
+
+## Storage and shop resolution
+
+Set STORAGE_PATH to a persistent directory and FILE_SHARE_SECRET to a random value of at least 32 characters. Public catalog and private upload paths use separate directories. File access is routed through the feature owning the file. Signed share tokens authorize one path until expiry. Feature-specific ownership and revocation checks run before reads.
+
+Public storefronts resolve by GET /api/v1/shops/public/:slug or GET /api/v1/shops/public/domain?hostname=shop.example.com. The hostname is an explicit lookup value and grants no panel access. Only connected normalized hostnames resolve. Connect DNS to the storefront deployment, provision TLS there, and pass the storefront hostname to the platform API. Configure the reverse proxy to replace forwarded headers from clients. Browser origins for connected shops are included in the dynamic origin allow-list in Phase 11.
+
+A failed tone database insert removes its newly written file. Tone deletion changes database references before removing its file. A failed file removal can leave an orphan for the cleanup job, while database references continue to point to the replacement.
+
+## Shop administration and tones
+
+| Frontend operation | Endpoint | Access |
+| --- | --- | --- |
+| listShops | GET /api/v1/shops?page=1&limit=20&status=approved | Super admin |
+| getShopBySlug | GET /api/v1/shops/public/:slug | Public |
+| getShop, own settings | GET /api/v1/shops/me | Shopkeeper |
+| updateShop | PATCH /api/v1/shops/:id or PATCH /api/v1/shops/me | Super admin or own shop |
+| approveShop, suspendShop, reactivateShop | POST /api/v1/shops/:id/status | Super admin |
+| setOtpMethod, setSuspensionOverride | PATCH /api/v1/shops/:id | Super admin |
+| getSettings, updateSettings | GET, PATCH /api/v1/admin/settings | Super admin |
+| listTones | GET /api/v1/tones | Panel users |
+| addTone | POST /api/v1/tones with multipart name and file | Super admin |
+| renameTone | PATCH /api/v1/tones/:id | Super admin |
+| deleteTone | DELETE /api/v1/tones/:id?replacementId=uuid | Super admin |
+| Tone playback | GET /api/v1/tones/:id/audio | Public |
+
+Status changes accept action (approve, suspend or reactivate) and reason for suspension. Suspension revokes existing shopkeeper sessions in the same transaction as the shop change and audit entry. A connected domain can be assigned only after a hostname is set. Shopkeeper profile updates omit admin-controlled domain, OTP and suspension fields.
+
+List results contain data and pagination metadata within the JSON result. Tone uploads allow WAV or MP3 with matching MIME and signature, up to 5 MB.

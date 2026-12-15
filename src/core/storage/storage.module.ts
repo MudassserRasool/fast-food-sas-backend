@@ -1,7 +1,12 @@
+import { ShareLinkService } from './share-link.service';
 import { Module } from '@nestjs/common';
-import { StorageService } from './storage.service';
+import { DiskStorageService, StorageService } from './storage.service';
 
 @Module({
-  providers: [StorageService],
+  providers: [
+    ShareLinkService,
+    { provide: StorageService, useClass: DiskStorageService },
+  ],
+  exports: [StorageService, ShareLinkService],
 })
 export class StorageModule {}

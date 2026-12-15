@@ -1,0 +1,122 @@
+import { ToneRepository } from '../src/modules/tone/tone.repository';
+import type { INestApplication } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import type { Server } from 'node:http';
+import request from 'supertest';
+import { DataSource } from 'typeorm';
+import { AppModule } from '../src/app.module';
+import { configureApp } from '../src/config/configure-app';
+import { ShopService } from '../src/modules/shop/shop.service';
+
+describe('Shop state HTTP', () => {
+  let app: INestApplication;
+  let database: DataSource;
+  const id = '10000000-0000-4000-8000-000000000001';
+
+  beforeAll(async () => {
+    app = await NestFactory.create(AppModule, {
+      logger: false,
+      abortOnError: false,
+    });
+    configureApp(app);
+    await app.init();
+    database = app.get(DataSource);
+    await database.runMigrations();
+    await database.query(
+      "INSERT INTO shops (id,slug,name,owner_name,status,custom_domain,domain_status) VALUES ($1,'state-shop','State Shop','Owner','approved','shop.fixture.invalid','connected')",
+      [id],
+    );
+    await database.query(
+      "INSERT INTO platform_settings (default_suspension_mode) VALUES ('block_checkout')",
+    );
+  });
+
+  afterAll(async () => {
+    await database.undoLastMigration();
+    await database.undoLastMigration();
+    await database.undoLastMigration();
+    await app.close();
+  });
+
+  it.each([
+    ['approved', null, 'block_checkout', 'open'],
+    ['pending', null, 'block_checkout', 'pending'],
+    ['suspended', null, 'block_checkout', 'block_checkout'],
+    ['suspended', null, 'hide_products', 'hide_products'],
+    ['suspended', null, 'offline', 'offline'],
+    ['suspended', 'hide_products', 'offline', 'hide_products'],
+  ])(
+    'resolves status %s with override %s and default %s',
+    async (status, override, platformDefault, expected) => {
+      await database.query(
+        'UPDATE shops SET status = $1, suspension_mode_override = $2, suspension_reason = $3 WHERE id = $4',
+        [status, override, 'Private reason', id],
+      );
+      await database.query(
+        'UPDATE platform_settings SET default_suspension_mode = $1',
+        [platformDefault],
+      );
+      const result = await request(app.getHttpServer() as Server)
+        .get('/api/v1/shops/public/state-shop')
+        .expect(200);
+      const body = result.body as {
+        data: { state: string; suspensionReason?: string };
+      };
+      expect(body.data.state).toBe(expected);
+      expect(body.data).not.toHaveProperty('suspensionReason');
+    },
+  );
+
+  it('normalizes a connected hostname', async () => {
+    await request(app.getHttpServer() as Server)
+      .get('/api/v1/shops/public/domain')
+      .query({ hostname: 'SHOP.FIXTURE.INVALID.' })
+      .expect(200);
+  });
+
+  it('rejects a hostname that is not connected', async () => {
+    await database.query(
+      "UPDATE shops SET domain_status = 'pending' WHERE id = $1",
+      [id],
+    );
+    await request(app.getHttpServer() as Server)
+      .get('/api/v1/shops/public/domain')
+      .query({ hostname: 'shop.fixture.invalid' })
+      .expect(404);
+  });
+
+  it('writes an audit entry for suspension and reactivation', async () => {
+    await database.query("UPDATE shops SET status = 'approved' WHERE id = $1", [
+      id,
+    ]);
+    const shops = app.get(ShopService);
+    await shops.transition(id, 'suspend', 'Review required', id);
+    await shops.transition(id, 'reactivate', undefined, id);
+    const entries: unknown[] = await database.query(
+      'SELECT id FROM audit_logs WHERE entity_id = $1',
+      [id],
+    );
+    expect(entries).toHaveLength(2);
+  });
+  it('requires and applies a replacement for a tone in use', async () => {
+    const repository = app.get(ToneRepository);
+    const oldTone = await repository.create('Old tone', 'public/tones/old.wav');
+    const replacement = await repository.create(
+      'Replacement tone',
+      'public/tones/replacement.wav',
+    );
+    await database.query(
+      'UPDATE shops SET notification_tone_id = $1 WHERE id = $2',
+      [oldTone.id, id],
+    );
+    expect(await repository.deleteWithReplacement(oldTone.id)).toBe(false);
+    expect(
+      await repository.deleteWithReplacement(oldTone.id, replacement.id),
+    ).toBe(true);
+    const rows: { notification_tone_id: string }[] = await database.query(
+      'SELECT notification_tone_id FROM shops WHERE id = $1',
+      [id],
+    );
+    expect(rows[0].notification_tone_id).toBe(replacement.id);
+  });
+});

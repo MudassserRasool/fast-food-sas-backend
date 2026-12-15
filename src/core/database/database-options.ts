@@ -47,8 +47,8 @@ export function databaseOptions(env: Record<string, unknown>) {
     synchronize: false,
     extra: {
       connectionTimeoutMillis: 1500,
-      query_timeout: 1500,
-      statement_timeout: 1500,
+      query_timeout: 30000,
+      statement_timeout: 30000,
     },
   };
 }

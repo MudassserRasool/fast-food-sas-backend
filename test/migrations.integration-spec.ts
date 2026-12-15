@@ -1,3 +1,4 @@
+import { resetTestDatabase } from './reset-database';
 import { DataSource } from 'typeorm';
 import { databaseOptions } from '../src/core/database/database-options';
 import { testDatabaseUrl } from './test-database';
@@ -7,6 +8,7 @@ describe('Database migrations', () => {
     const database = await new DataSource(
       databaseOptions({ DATABASE_URL: testDatabaseUrl() }),
     ).initialize();
+    await resetTestDatabase(database);
     const runner = database.createQueryRunner();
     try {
       await database.runMigrations();

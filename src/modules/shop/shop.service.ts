@@ -1,26 +1,164 @@
-import { Injectable } from '@nestjs/common';
+import { DomainStatus } from '../../common/constants/shop-state';
+import { ToneService } from '../tone/tone.service';
 import { CreateShopDto } from './dto/create-shop.dto';
 import { UpdateShopDto } from './dto/update-shop.dto';
+import { normalizePhone } from '../../common/utils/phone';
+import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { domainToASCII } from 'node:url';
+import { ShopRepository } from './shop.repository';
+import { ShopStatus } from '../../common/constants/access';
+import {
+  PublicShopState,
+  SuspensionMode,
+} from '../../common/constants/shop-state';
+import { resolveShopState } from '../../common/utils/shop-state';
+import { Shop } from './entities/shop.entity';
 
 @Injectable()
 export class ShopService {
-  create(_createShopDto: CreateShopDto) {
-    return 'This action adds a new shop';
+  constructor(
+    private readonly repository: ShopRepository,
+    private readonly settings: PlatformSettingsService,
+    private readonly tones: ToneService,
+  ) {}
+
+  create(input: CreateShopDto) {
+    return this.repository.create({
+      ...input,
+      phone: normalizePhone(input.phone),
+      whatsappNumber: normalizePhone(input.whatsappNumber),
+    });
   }
 
-  findAll() {
-    return `This action returns all shop`;
+  list(page: number, limit: number, status?: ShopStatus) {
+    return this.repository.list(page, limit, status);
   }
 
-  findOne(id: number) {
-    return `This action returns a #${id} shop`;
+  async update(id: string, input: UpdateShopDto) {
+    const current = await this.get(id);
+    if (input.notificationToneId)
+      await this.tones.get(input.notificationToneId);
+    if (
+      input.domainStatus === DomainStatus.Connected &&
+      !(input.customDomain ?? current.customDomain)
+    ) {
+      throw new BadRequestException(
+        'Set a hostname before connecting a domain',
+      );
+    }
+    const changes = { ...input };
+    if (changes.phone) changes.phone = normalizePhone(changes.phone);
+    if (changes.whatsappNumber)
+      changes.whatsappNumber = normalizePhone(changes.whatsappNumber);
+    if (changes.customDomain)
+      changes.customDomain = this.normalizeDomain(changes.customDomain);
+    return this.repository.update(id, changes);
   }
 
-  update(id: number, _updateShopDto: UpdateShopDto) {
-    return `This action updates a #${id} shop`;
+  async get(id: string) {
+    const shop = await this.repository.findById(id);
+    if (!shop) throw new NotFoundException('Shop not found');
+    return shop;
   }
 
-  remove(id: number) {
-    return `This action removes a #${id} shop`;
+  async publicBySlug(slug: string) {
+    return this.publicInfo(await this.repository.findBySlug(slug));
+  }
+
+  async publicByDomain(hostname: string) {
+    const domain = this.normalizeDomain(hostname);
+    return this.publicInfo(await this.repository.findByDomain(domain));
+  }
+
+  normalizeDomain(hostname: string) {
+    if (typeof hostname !== 'string')
+      throw new BadRequestException('A hostname is required');
+    const domain = domainToASCII(
+      hostname.trim().toLowerCase().replace(/\.$/, ''),
+    );
+    if (
+      !domain ||
+      domain.includes('/') ||
+      domain.includes(':') ||
+      !domain.includes('.') ||
+      domain.length > 253
+    ) {
+      throw new BadRequestException('A valid hostname is required');
+    }
+    return domain;
+  }
+
+  private async publicInfo(shop: Shop | null) {
+    if (!shop) throw new NotFoundException('Shop not found');
+    const settings = await this.settings.get();
+    const state = resolveShopState(
+      shop.status,
+      shop.suspensionModeOverride as SuspensionMode | null,
+      (settings?.defaultSuspensionMode as SuspensionMode | undefined) ??
+        SuspensionMode.BlockCheckout,
+    );
+    if (
+      [
+        PublicShopState.Pending,
+        PublicShopState.HideProducts,
+        PublicShopState.Offline,
+      ].includes(state)
+    ) {
+      return {
+        id: shop.id,
+        slug: shop.slug,
+        name: shop.name,
+        state,
+        message: 'This storefront is currently unavailable',
+      };
+    }
+    return {
+      id: shop.id,
+      slug: shop.slug,
+      name: shop.name,
+      accentColor: shop.accentColor,
+      logoUrl: shop.logoPath,
+      state,
+      whatsappNumber: shop.whatsappNumber,
+      paymentInstructions: shop.paymentInstructions,
+    };
+  }
+
+  async transition(
+    id: string,
+    action: 'approve' | 'suspend' | 'reactivate',
+    reason: string | undefined,
+    actorId: string,
+  ) {
+    const shop = await this.get(id);
+    const expected =
+      action === 'approve'
+        ? ShopStatus.Pending
+        : action === 'reactivate'
+          ? ShopStatus.Suspended
+          : ShopStatus.Approved;
+    const next =
+      action === 'suspend' ? ShopStatus.Suspended : ShopStatus.Approved;
+    if (action === 'suspend' && !reason?.trim())
+      throw new BadRequestException('A suspension reason is required');
+    if (
+      shop.status !== expected ||
+      !(await this.repository.changeStatus(
+        id,
+        expected,
+        next,
+        action === 'suspend' ? reason!.trim() : null,
+        actorId,
+      ))
+    ) {
+      throw new ConflictException('Shop status transition is not allowed');
+    }
+    return this.get(id);
   }
 }
