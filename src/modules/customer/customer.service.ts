@@ -2,6 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { CustomerRepository } from './customer.repository';
 import type { TransactionContext } from '../../core/database/transaction-context';
+import type { CustomerOrderRecord } from './customer.repository';
 
 export interface CustomerIdentity {
   customerId: string;
@@ -44,6 +45,23 @@ export class CustomerService {
       context,
     );
     return { customerId, sessionId: session.id, shopId };
+  }
+
+  recordOrderCustomer(
+    shopId: string,
+    phone: string,
+    name: string,
+    context: TransactionContext,
+  ) {
+    return this.repository.recordOrderCustomer(shopId, phone, name, context);
+  }
+
+  customerForOrder(
+    shopId: string,
+    customerId: string,
+    context: TransactionContext,
+  ): Promise<CustomerOrderRecord | undefined> {
+    return this.repository.customerForOrder(shopId, customerId, context);
   }
 
   async token(identity: CustomerIdentity) {

@@ -104,3 +104,25 @@ Customer tokens have a separate `food-saas-customer` audience and a 24-hour life
 Manual codes are six digits, expire after five minutes and permit five failed attempts. Ciphertext uses AES-256-GCM with the 32-byte `OTP_ENCRYPTION_KEY`; the code is erased on replacement, use, expiry or lockout. The list shows only pending request references and phone numbers; reveal returns the code only to the authenticated shopkeeper. SMS uses Twilio Verify configured with `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_VERIFY_SERVICE_SID`.
 
 OTP limits are five requests per shop and phone per hour, twenty per IP per hour, and a 60-second resend cooldown. A new request invalidates any earlier pending request. Failed manual attempts are committed before returning an error; a fifth failure locks the request. SMS provider failures mark issuance failed, while verification timeouts restore the request for retry without counting an attempt. Expired ciphertext is cleared by the minute cleanup task. Store one stable encryption key in the secret manager; rotating it makes pending manual codes unreadable, so wait until all five-minute requests have expired before rotation.
+
+## Orders and checkout
+
+| Operation | Endpoint | Access |
+| --- | --- | --- |
+| Upload online payment proof | `POST /api/v1/public/shops/:slug/payment-proofs` multipart (`file`, `phone`) | Guest or optional customer bearer |
+| Create order | `POST /api/v1/public/shops/:slug/orders` | Guest or optional customer bearer; requires `Idempotency-Key` |
+| Read guest order status | `GET /api/v1/public/orders/:id/status` with `X-Guest-Order-Token` | Guest credential |
+| Attach replacement proof | `POST /api/v1/public/orders/:id/payment-proofs` with `uploadId` and guest token header, or customer bearer | Order owner |
+| Read signed payment proof | `GET /api/v1/public/payment-proofs/:token` | Time-limited file token |
+| List and read orders | `GET /api/v1/orders`, `GET /api/v1/orders/:id` | Own shopkeeper |
+| Change order status | `PATCH /api/v1/orders/:id/status` | Own shopkeeper |
+| Change payment status | `PATCH /api/v1/orders/:id/payment` | Own shopkeeper |
+| Override/reset estimate | `PATCH /api/v1/orders/:id/estimate`, `POST /api/v1/orders/:id/estimate/reset` | Own shopkeeper |
+| Revoke guest access | `POST /api/v1/orders/:id/guest-access/revoke` | Own shopkeeper |
+| Customer history | `GET /api/v1/customers/me/orders?page=1&limit=20` | Customer bearer; account-owned orders only |
+
+Checkout accepts only `items: [{ productId, quantity }]`, `paymentMethod` (`cod` or `online`), and optional guest `phone`, `name`, `address`, and `notes`. Product price, name, availability and prep time come from the shop's current catalog. Amounts are integer PKR minor units; the order estimate is the longest prep time among its lines. Guest retries with the same shop, key and normalized request return the same result, including the guest token. Reusing a key for a different request returns a conflict. The idempotency response is encrypted at rest using a required 32-byte `IDEMPOTENCY_ENCRYPTION_KEY`.
+
+For online payment, upload a valid PNG or JPEG up to 5 MB first; the endpoint returns a one-use, 24-hour `uploadId`. Checkout claims that upload and returns `awaiting_confirmation`. A shopkeeper can confirm a payment or mark its proof `not_received`; a customer can attach a fresh proof only after that state. Proof URLs authorize one file and expire after 24 hours. The checkout response includes a prefilled WhatsApp URL after the order commits. `orders/:id/status` accepts `in_progress`, `done`, or `rejected`; rejection requires a nonblank `rejectionReason`. Estimates accept 1–1440 minutes; use the reset endpoint to restore the automatic value.
+
+Order list filters include status, paymentStatus, search, from and to. Date filters are interpreted on Asia/Karachi calendar days. List responses include `data` and pagination `meta`. The backend expects minor-unit prices; frontend helpers must convert display rupees into integer PKR minor units before product writes.

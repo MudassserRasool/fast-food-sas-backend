@@ -7,6 +7,7 @@ describe('environment validation', () => {
   const validEnvironment = {
     DATABASE_URL: 'postgres://localhost/test',
     OTP_ENCRYPTION_KEY: '12345678901234567890123456789012',
+    IDEMPOTENCY_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwx12345678',
   };
   it('requires a database URL', () => {
     expect(() => validateEnvironment({})).toThrow('DATABASE_URL is required');
@@ -45,7 +46,14 @@ describe('environment validation', () => {
     expect(() =>
       validateApplicationEnvironment({
         DATABASE_URL: validEnvironment.DATABASE_URL,
+        IDEMPOTENCY_ENCRYPTION_KEY: validEnvironment.IDEMPOTENCY_ENCRYPTION_KEY,
       }),
     ).toThrow('OTP_ENCRYPTION_KEY is required');
+    expect(() =>
+      validateApplicationEnvironment({
+        DATABASE_URL: validEnvironment.DATABASE_URL,
+        OTP_ENCRYPTION_KEY: validEnvironment.OTP_ENCRYPTION_KEY,
+      }),
+    ).toThrow('IDEMPOTENCY_ENCRYPTION_KEY is required');
   });
 });

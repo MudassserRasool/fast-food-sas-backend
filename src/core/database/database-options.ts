@@ -1,6 +1,10 @@
 import { ImportBatch } from '../../modules/product-import/entities/import-batch.entity';
+import { OrderCounter } from '../../modules/order/entities/order-counter.entity';
+import { IdempotencyRecord } from '../../modules/order/entities/idempotency-record.entity';
+import { CheckoutUpload } from '../../modules/order/entities/checkout-upload.entity';
 import { ImportBatches1765800005000 } from './migrations/1765800005000-import-batches';
 import { CustomerAuth1765800006000 } from './migrations/1765800006000-customer-auth';
+import { Orders1765800007000 } from './migrations/1765800007000-orders';
 import { RefreshSession } from '../../modules/auth/entities/refresh-session.entity';
 import { PasswordReset } from '../../modules/auth/entities/password-reset.entity';
 import { PanelSessions1765800002000 } from './migrations/1765800002000-panel-sessions';
@@ -29,6 +33,9 @@ export function databaseOptions(env: Record<string, unknown>) {
     url: validateEnvironment(env).DATABASE_URL,
     entities: [
       ImportBatch,
+      OrderCounter,
+      IdempotencyRecord,
+      CheckoutUpload,
       RefreshSession,
       PasswordReset,
       Tone,
@@ -53,6 +60,7 @@ export function databaseOptions(env: Record<string, unknown>) {
       PanelSessions1765800002000,
       ImportBatches1765800005000,
       CustomerAuth1765800006000,
+      Orders1765800007000,
     ],
     synchronize: false,
     extra: {

@@ -70,4 +70,12 @@ In progress on feat/phase-06-customers-otp. Customer sessions are shop-scoped an
 
 Manual OTP ciphertext is encrypted with AES-256-GCM and revealed only through an authenticated shopkeeper route. SMS requests and checks use Twilio Verify behind an injectable provider. Provider timeouts do not consume a verification attempt; a fifth wrong code locks the request. The scheduled cleanup clears expired ciphertext and removes seven-day-old rate records. A suspension racing OTP verification cannot mint a customer session, and simultaneous verification consumes a code only once.
 
-Phase 6 local gates passed: 249 unit tests across 32 suites, including coverage thresholds (OtpService 97.16% lines, 84% branches); 24 PostgreSQL integration tests; 42 HTTP tests across six suites; lint and production build. Remote CI is pending the phase push.
+Phase 6 local gates passed: 249 unit tests across 32 suites, including coverage thresholds (OtpService 97.16% lines, 84% branches); 24 PostgreSQL integration tests; 42 HTTP tests across six suites; lint and production build. GitHub Actions run 49569641098 passed all five checks for commit 101a74d.
+
+## Phase 7 · Orders
+
+In progress on `feat/phase-07-orders`. Checkout derives product snapshots, totals, estimate and order number inside a PostgreSQL transaction. Idempotency is scoped by shop and stores an encrypted response so a guest retry receives the same access credential. Proof uploads are private, scoped to a shop and phone, and can be claimed once. Customer ownership remains separate from guest phone snapshots.
+
+Implemented APIs cover guest and customer checkout/status, shopkeeper order listing and detail, status and payment transitions, estimate override/reset, guest-token revocation, and time-limited proof links. Status changes update revision and audit history. Karachi day boundaries are used for order list date filters.
+
+Phase 7 local gates pass: 28 OrderService unit tests plus 3 optional-auth guard tests; 47 HTTP tests across seven suites, including concurrent retries, a full guest order lifecycle, replacement payment proof, and suspension/stock serialization races; 26 PostgreSQL constraint and migration tests. OrderService coverage is 98.47% lines and 84.12% branches; OptionalCustomerAuthGuard is 100% for both. Lint and production build pass. Remote CI is pending the phase push.

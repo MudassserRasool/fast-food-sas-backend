@@ -11,6 +11,13 @@ export interface CustomerSessionRecord {
   revoked_at: Date | null;
 }
 
+export interface CustomerOrderRecord {
+  id: string;
+  shop_id: string;
+  name: string;
+  phone_e164: string;
+}
+
 @Injectable()
 export class CustomerRepository {
   constructor(private readonly database: DataSource) {}
@@ -47,6 +54,31 @@ export class CustomerRepository {
       [shopId, phone, name],
     );
     return rows[0].id;
+  }
+
+  async recordOrderCustomer(
+    shopId: string,
+    phone: string,
+    name: string,
+    context: TransactionContext,
+  ) {
+    const rows = await context.manager.query<{ id: string }[]>(
+      'INSERT INTO customers (shop_id,phone_e164,name) VALUES ($1,$2,$3) ON CONFLICT (shop_id,phone_e164) DO UPDATE SET updated_at=now() RETURNING id',
+      [shopId, phone, name],
+    );
+    return rows[0].id;
+  }
+
+  async customerForOrder(
+    shopId: string,
+    customerId: string,
+    context: TransactionContext,
+  ) {
+    const rows = await context.manager.query<CustomerOrderRecord[]>(
+      'SELECT id,shop_id,name,phone_e164 FROM customers WHERE id=$1 AND shop_id=$2 AND deleted_at IS NULL FOR SHARE',
+      [customerId, shopId],
+    );
+    return rows[0];
   }
 
   async createSession(

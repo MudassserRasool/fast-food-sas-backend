@@ -30,7 +30,12 @@ export class HttpErrorFilter implements ExceptionFilter {
       (
         {
           400: 'BAD_REQUEST',
+          401: 'UNAUTHORIZED',
+          403: 'FORBIDDEN',
           404: 'NOT_FOUND',
+          409: 'CONFLICT',
+          413: 'PAYLOAD_TOO_LARGE',
+          429: 'RATE_LIMITED',
           503: 'SERVICE_UNAVAILABLE',
         } as Record<number, string>
       )[status] ?? 'HTTP_ERROR';

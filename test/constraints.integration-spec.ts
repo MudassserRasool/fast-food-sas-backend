@@ -154,6 +154,35 @@ describe('Core constraints', () => {
     ).rejects.toMatchObject({ code: '23503' });
   });
 
+  it('enforces tenant references on checkout uploads and idempotency orders', async () => {
+    await expect(
+      database.query(
+        "INSERT INTO checkout_uploads (shop_id,customer_id,phone_e164,file_path,expires_at) VALUES ('10000000-0000-4000-8000-000000000002','40000000-0000-4000-8000-000000000001','+12025550100','private/wrong.png',now()+interval '1 hour')",
+      ),
+    ).rejects.toMatchObject({ code: '23503' });
+    await expect(
+      database.query(
+        "INSERT INTO checkout_uploads (shop_id,order_id,phone_e164,file_path,status,claimed_at,expires_at) VALUES ('10000000-0000-4000-8000-000000000002','50000000-0000-4000-8000-000000000001','+12025550100','private/wrong.png','claimed',now(),now()+interval '1 hour')",
+      ),
+    ).rejects.toMatchObject({ code: '23503' });
+    await expect(
+      database.query(
+        "INSERT INTO idempotency_records (shop_id,key_hash,request_fingerprint,order_id,result_ciphertext,expires_at) VALUES ('10000000-0000-4000-8000-000000000002','key','fingerprint','50000000-0000-4000-8000-000000000001','ciphertext',now()+interval '1 hour')",
+      ),
+    ).rejects.toMatchObject({ code: '23503' });
+  });
+
+  it('enforces one idempotency key per shop', async () => {
+    await database.query(
+      "INSERT INTO idempotency_records (shop_id,key_hash,request_fingerprint,expires_at) VALUES ('10000000-0000-4000-8000-000000000001','same-key','one',now()+interval '1 hour')",
+    );
+    await expect(
+      database.query(
+        "INSERT INTO idempotency_records (shop_id,key_hash,request_fingerprint,expires_at) VALUES ('10000000-0000-4000-8000-000000000001','same-key','two',now()+interval '1 hour')",
+      ),
+    ).rejects.toMatchObject({ code: '23505' });
+  });
+
   it('requires a shopkeeper to belong to a shop', async () => {
     await expect(
       database.query(

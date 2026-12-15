@@ -14,6 +14,9 @@ import { databaseOptions } from './database-options';
           databaseOptions({
             DATABASE_URL: config.getOrThrow<string>('DATABASE_URL'),
             OTP_ENCRYPTION_KEY: config.getOrThrow<string>('OTP_ENCRYPTION_KEY'),
+            IDEMPOTENCY_ENCRYPTION_KEY: config.getOrThrow<string>(
+              'IDEMPOTENCY_ENCRYPTION_KEY',
+            ),
           }),
         ).initialize(),
     },

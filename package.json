@@ -44,6 +44,7 @@
     "class-validator": "^0.15.1",
     "csv-parse": "^7.0.3",
     "libphonenumber-js": "^1.13.18",
+    "multer": "^2.5.0",
     "nodemailer": "^10.6.7",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
@@ -62,6 +63,7 @@
     "@types/bcrypt": "^6.0.0",
     "@types/express": "^5.0.0",
     "@types/jest": "^30.0.0",
+    "@types/multer": "^2.3.0",
     "@types/node": "^22.10.7",
     "@types/nodemailer": "^8.0.2",
     "@types/passport-jwt": "^4.0.2",
@@ -109,7 +111,8 @@
       "modules/product-import/product-import.service.ts",
       "modules/customer/customer.service.ts",
       "modules/blocked-number/blocked-number.service.ts",
-      "modules/otp/otp.service.ts"
+      "modules/otp/otp.service.ts",
+      "modules/order/order.service.ts"
     ],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node",
@@ -180,6 +183,14 @@
         "branches": 80
       },
       "./src/modules/otp/otp.service.ts": {
+        "lines": 85,
+        "branches": 80
+      },
+      "./src/modules/order/order.service.ts": {
+        "lines": 85,
+        "branches": 80
+      },
+      "./src/common/guards/optional-customer-auth.guard.ts": {
         "lines": 85,
         "branches": 80
       }

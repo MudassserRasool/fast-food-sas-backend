@@ -15,6 +15,14 @@ export function validateEnvironment(env: Record<string, unknown>) {
   ) {
     throw new Error('OTP_ENCRYPTION_KEY must be exactly 32 bytes');
   }
+  const idempotencyEncryptionKey = env.IDEMPOTENCY_ENCRYPTION_KEY;
+  if (
+    idempotencyEncryptionKey !== undefined &&
+    (typeof idempotencyEncryptionKey !== 'string' ||
+      Buffer.byteLength(idempotencyEncryptionKey) !== 32)
+  ) {
+    throw new Error('IDEMPOTENCY_ENCRYPTION_KEY must be exactly 32 bytes');
+  }
   const url = URL.parse(databaseUrl);
   if (
     !url ||
@@ -31,6 +39,9 @@ export function validateApplicationEnvironment(env: Record<string, unknown>) {
   const validated = validateEnvironment(env);
   if (typeof env.OTP_ENCRYPTION_KEY !== 'string') {
     throw new Error('OTP_ENCRYPTION_KEY is required');
+  }
+  if (typeof env.IDEMPOTENCY_ENCRYPTION_KEY !== 'string') {
+    throw new Error('IDEMPOTENCY_ENCRYPTION_KEY is required');
   }
   return validated;
 }

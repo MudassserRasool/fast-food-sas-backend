@@ -1,26 +1,984 @@
-import { Injectable } from '@nestjs/common';
-import { CreateOrderDto } from './dto/create-order.dto';
-import { UpdateOrderDto } from './dto/update-order.dto';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  PayloadTooLargeException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+  timingSafeEqual,
+} from 'node:crypto';
+import { normalizePhone } from '../../common/utils/phone';
+import { BlockedNumberService } from '../blocked-number/blocked-number.service';
+import {
+  CustomerService,
+  type CustomerIdentity,
+} from '../customer/customer.service';
+import type { TransactionContext } from '../../core/database/transaction-context';
+import { ShareLinkService } from '../../core/storage/share-link.service';
+import {
+  StorageService,
+  StorageVisibility,
+} from '../../core/storage/storage.service';
+import {
+  ORDER_LIMITS,
+  OrderStatus,
+  PaymentMethod,
+  PaymentStatus,
+} from './order.constants';
+import { OrderRepository, type CheckoutUploadRecord } from './order.repository';
+import type { CheckoutDto } from './dto/checkout.dto';
+import type { ListOrdersDto } from './dto/list-orders.dto';
+
+interface CanonicalCheckout {
+  items: { productId: string; quantity: number }[];
+  paymentMethod: PaymentMethod;
+  paymentProofUploadId: string | null;
+  phone: string;
+  name: string;
+  address: string | null;
+  notes: string | null;
+  customerId: string | null;
+}
 
 @Injectable()
 export class OrderService {
-  create(_createOrderDto: CreateOrderDto) {
-    return 'This action adds a new order';
+  private readonly apiUrl: string;
+
+  constructor(
+    private readonly repository: OrderRepository,
+    private readonly customers: CustomerService,
+    private readonly blocked: BlockedNumberService,
+    private readonly storage: StorageService,
+    private readonly shareLinks: ShareLinkService,
+    private readonly config: ConfigService,
+  ) {
+    this.apiUrl = (
+      config.get<string>('PUBLIC_API_URL') ?? 'http://localhost:3001/api/v1'
+    ).replace(/\/$/, '');
   }
 
-  findAll() {
-    return `This action returns all order`;
+  async uploadProof(
+    slug: string,
+    rawPhone: string,
+    name: string | undefined,
+    file: { buffer: Buffer; mimetype: string; size: number } | undefined,
+    identity?: CustomerIdentity,
+  ) {
+    if (!file?.buffer?.length)
+      throw new BadRequestException('A payment proof image is required');
+    if (file.size > 5 * 1024 * 1024)
+      throw new PayloadTooLargeException(
+        'Payment proof must be 5 MB or smaller',
+      );
+    const extension = this.imageExtension(file.buffer, file.mimetype);
+    const phone = normalizePhone(rawPhone);
+    const writtenPath = await this.storage.write({
+      ownerId: await this.shopIdForSlug(slug),
+      bytes: file.buffer,
+      extension,
+      visibility: StorageVisibility.Private,
+    });
+    try {
+      return await this.repository.transaction(async (context) => {
+        const shop = await this.repository.shopBySlug(
+          slug,
+          context.manager,
+          true,
+        );
+        if (!shop || shop.status !== 'approved') throw this.shopUnavailable();
+        await this.blocked.assertNotBlocked(shop.id, phone, context);
+        let customerId: string | null = null;
+        if (identity) {
+          if (identity.shopId !== shop.id)
+            throw new ForbiddenException(
+              'Customer session belongs to another shop',
+            );
+          const customer = await this.customers.customerForOrder(
+            shop.id,
+            identity.customerId,
+            context,
+          );
+          if (!customer || customer.phone_e164 !== phone)
+            throw new ForbiddenException(
+              'Payment proof phone must match the customer account',
+            );
+          customerId = identity.customerId;
+        }
+        const upload = await this.repository.createUpload(
+          { shopId: shop.id, phone, customerId, filePath: writtenPath },
+          context,
+        );
+        return { uploadId: upload.id, expiresAt: upload.expires_at };
+      });
+    } catch (error) {
+      await this.storage.remove(writtenPath).catch(() => undefined);
+      throw error;
+    }
   }
 
-  findOne(id: number) {
-    return `This action returns a #${id} order`;
+  async checkout(
+    slug: string,
+    idempotencyKey: string,
+    input: CheckoutDto,
+    identity?: CustomerIdentity,
+  ) {
+    if (idempotencyKey.length < 8 || idempotencyKey.length > 128)
+      throw new BadRequestException(
+        'Idempotency-Key must contain 8 to 128 characters',
+      );
+    return this.repository.transaction(async (context) => {
+      const shop = await this.repository.shopBySlug(
+        slug,
+        context.manager,
+        true,
+      );
+      if (!shop) throw new NotFoundException('Shop not found');
+      if (shop.status !== 'approved') throw this.shopUnavailable();
+      const canonical = await this.canonicalize(
+        input,
+        shop.id,
+        identity,
+        context,
+      );
+      await this.blocked.assertNotBlocked(shop.id, canonical.phone, context);
+      const keyHash = createHash('sha256')
+        .update(shop.id)
+        .update(':')
+        .update(idempotencyKey)
+        .digest('hex');
+      const fingerprint = createHash('sha256')
+        .update(JSON.stringify(canonical))
+        .digest('hex');
+      const reservation = await this.repository.reserveIdempotency(
+        shop.id,
+        keyHash,
+        fingerprint,
+        context,
+      );
+      if (reservation.request_fingerprint !== fingerprint)
+        throw new ConflictException(
+          'This idempotency key was used for a different checkout',
+        );
+      if (typeof reservation.result_ciphertext === 'string')
+        return this.decryptResult(reservation.result_ciphertext);
+
+      const productIds = canonical.items.map((item) => item.productId);
+      if (new Set(productIds).size !== productIds.length)
+        throw new BadRequestException('Each product may appear only once');
+      const products = await this.repository.products(
+        shop.id,
+        productIds,
+        context.manager,
+      );
+      if (products.length !== productIds.length)
+        throw new ConflictException('A product is unavailable');
+      const productById = new Map(
+        products.map((product) => [product.id, product]),
+      );
+      const lineItems = canonical.items.map((item) => {
+        const product = productById.get(item.productId)!;
+        if (product.price_minor > ORDER_LIMITS.unitMinor)
+          throw new BadRequestException(
+            'Product price exceeds the 100,000 PKR limit',
+          );
+        return {
+          product,
+          quantity: item.quantity,
+          lineTotalMinor: product.price_minor * item.quantity,
+        };
+      });
+      const subtotalMinor = lineItems.reduce(
+        (total, item) => total + item.lineTotalMinor,
+        0,
+      );
+      if (
+        !Number.isSafeInteger(subtotalMinor) ||
+        subtotalMinor > ORDER_LIMITS.totalMinor
+      )
+        throw new BadRequestException(
+          'Order total exceeds the 10,000,000 PKR limit',
+        );
+      const estimateMinutes = Math.max(
+        ...lineItems.map(({ product }) => product.prep_time_minutes),
+      );
+      let upload: CheckoutUploadRecord | undefined;
+      if (canonical.paymentMethod === PaymentMethod.Online) {
+        if (!canonical.paymentProofUploadId)
+          throw new BadRequestException(
+            'Online payment requires an uploaded payment proof',
+          );
+        upload = await this.repository.uploadForClaim(
+          shop.id,
+          canonical.paymentProofUploadId,
+          context,
+        );
+        this.assertUploadMatches(upload, canonical);
+      } else if (canonical.paymentProofUploadId) {
+        throw new BadRequestException(
+          'Cash on delivery does not accept a payment proof',
+        );
+      }
+
+      const guestToken = identity
+        ? null
+        : randomBytes(32).toString('base64url');
+      const guestTokenHash = guestToken ? this.hashToken(guestToken) : null;
+      const guestExpiresAt = guestToken
+        ? new Date(
+            Date.now() + ORDER_LIMITS.guestCredentialDays * 24 * 60 * 60 * 1000,
+          )
+        : null;
+      const orderNumber = await this.repository.nextOrderNumber(
+        shop.id,
+        context,
+      );
+      const paymentStatus = upload
+        ? PaymentStatus.AwaitingConfirmation
+        : PaymentStatus.Unpaid;
+      const order = await this.repository.createOrder(
+        {
+          shopId: shop.id,
+          orderNumber,
+          customerId: canonical.customerId,
+          customerName: canonical.name,
+          customerPhone: canonical.phone,
+          address: canonical.address,
+          notes: canonical.notes,
+          paymentMethod: canonical.paymentMethod,
+          paymentStatus,
+          subtotalMinor,
+          estimateMinutes,
+          guestTokenHash,
+          guestTokenExpiresAt: guestExpiresAt,
+        },
+        context,
+      );
+      for (const item of lineItems) {
+        await this.repository.createOrderItem(
+          {
+            shopId: shop.id,
+            orderId: String(order.id),
+            productId: item.product.id,
+            name: item.product.name,
+            unitPriceMinor: item.product.price_minor,
+            quantity: item.quantity,
+            prepTimeMinutes: item.product.prep_time_minutes,
+            lineTotalMinor: item.lineTotalMinor,
+          },
+          context,
+        );
+      }
+      if (!identity)
+        await this.customers.recordOrderCustomer(
+          shop.id,
+          canonical.phone,
+          canonical.name,
+          context,
+        );
+      if (upload)
+        await this.repository.claimUpload(upload.id, String(order.id), context);
+      await this.repository.audit(
+        {
+          shopId: shop.id,
+          actorType: identity ? 'customer' : 'guest',
+          actorId: identity?.customerId ?? null,
+          action: 'order.created',
+          entityType: 'order',
+          entityId: String(order.id),
+          after: { orderNumber, paymentStatus, totalMinor: subtotalMinor },
+        },
+        context,
+      );
+      if (upload)
+        await this.repository.audit(
+          {
+            shopId: shop.id,
+            actorType: identity ? 'customer' : 'guest',
+            actorId: identity?.customerId ?? null,
+            action: 'payment.awaiting_confirmation',
+            entityType: 'order',
+            entityId: String(order.id),
+            after: { paymentStatus },
+          },
+          context,
+        );
+
+      const proofUrl = upload ? this.proofUrl(upload.file_path) : null;
+      const result = {
+        orderId: String(order.id),
+        orderNumber,
+        status: OrderStatus.Pending,
+        paymentStatus,
+        subtotalMinor,
+        totalMinor: subtotalMinor,
+        estimatedMinutes: estimateMinutes,
+        guestAccessToken: guestToken,
+        guestAccessExpiresAt: guestExpiresAt?.toISOString() ?? null,
+        paymentProofUrl: proofUrl,
+        whatsappUrl: this.whatsappUrl(shop.whatsapp_number, {
+          orderNumber,
+          name: canonical.name,
+          phone: canonical.phone,
+          lines: lineItems.map(({ product, quantity }) => ({
+            name: product.name,
+            quantity,
+          })),
+          totalMinor: subtotalMinor,
+          proofUrl,
+        }),
+      };
+      await this.repository.saveIdempotencyResult(
+        shop.id,
+        keyHash,
+        String(order.id),
+        this.encryptResult(result),
+        context,
+      );
+      return result;
+    });
   }
 
-  update(id: number, _updateOrderDto: UpdateOrderDto) {
-    return `This action updates a #${id} order`;
+  async listOrders(shopId: string, query: ListOrdersDto) {
+    const from = query.from ? this.dayBoundary(query.from, false) : undefined;
+    const to = query.to ? this.dayBoundary(query.to, true) : undefined;
+    const result = await this.repository.shopOrders({
+      shopId,
+      page: query.page,
+      limit: query.limit,
+      status: query.status,
+      paymentStatus: query.paymentStatus,
+      search: query.search?.trim(),
+      from,
+      to,
+    });
+    return {
+      data: result.data.map((order) => this.orderView(order)),
+      meta: { page: query.page, limit: query.limit, total: result.total },
+    };
   }
 
-  remove(id: number) {
-    return `This action removes a #${id} order`;
+  async getShopOrder(shopId: string, orderId: string) {
+    const order = await this.repository.getOrder(shopId, orderId);
+    if (!order) throw new NotFoundException('Order not found');
+    return this.detailView(shopId, order);
+  }
+
+  async transitionOrder(
+    shopId: string,
+    orderId: string,
+    next: OrderStatus,
+    rejectionReason: string | undefined,
+    actorId: string,
+  ) {
+    return this.repository.transaction(async (context) => {
+      const order = await this.repository.getOrder(
+        shopId,
+        orderId,
+        context.manager,
+        true,
+      );
+      if (!order) throw new NotFoundException('Order not found');
+      const current = String(order.status) as OrderStatus;
+      const allowed =
+        (current === OrderStatus.Pending &&
+          [OrderStatus.InProgress, OrderStatus.Rejected].includes(next)) ||
+        (current === OrderStatus.InProgress &&
+          [OrderStatus.Done, OrderStatus.Rejected].includes(next));
+      if (!allowed)
+        throw new ConflictException('Order status transition is not allowed');
+      if (next === OrderStatus.Rejected && !rejectionReason?.trim())
+        throw new BadRequestException('A rejection reason is required');
+      const fields: Record<string, unknown> = { status: next };
+      if (next === OrderStatus.InProgress) fields.accepted_at = new Date();
+      if (next === OrderStatus.Done) fields.completed_at = new Date();
+      if (next === OrderStatus.Rejected) {
+        fields.rejected_at = new Date();
+        fields.rejection_reason = rejectionReason!.trim();
+      }
+      await this.repository.updateOrder(shopId, orderId, fields, context);
+      await this.repository.audit(
+        {
+          shopId,
+          actorType: 'user',
+          actorId,
+          action: 'order.status_changed',
+          entityType: 'order',
+          entityId: orderId,
+          before: { status: current },
+          after: {
+            status: next,
+            rejectionReason: fields.rejection_reason ?? null,
+          },
+        },
+        context,
+      );
+      const updated = await this.repository.getOrder(
+        shopId,
+        orderId,
+        context.manager,
+      );
+      if (!updated) throw new NotFoundException('Order not found');
+      return {
+        ...(await this.detailView(shopId, updated, context)),
+        paymentUnconfirmed:
+          updated.payment_method === PaymentMethod.Online &&
+          updated.payment_status !== PaymentStatus.Confirmed,
+      };
+    });
+  }
+
+  async setEstimate(
+    shopId: string,
+    orderId: string,
+    minutes: number | null,
+    actorId: string,
+  ) {
+    return this.repository.transaction(async (context) => {
+      const order = await this.repository.getOrder(
+        shopId,
+        orderId,
+        context.manager,
+        true,
+      );
+      if (!order) throw new NotFoundException('Order not found');
+      if (
+        [OrderStatus.Done, OrderStatus.Rejected].includes(
+          order.status as OrderStatus,
+        )
+      )
+        throw new ConflictException(
+          'Completed orders cannot change their estimate',
+        );
+      const effective = minutes ?? Number(order.estimated_minutes_auto);
+      await this.repository.updateOrder(
+        shopId,
+        orderId,
+        {
+          estimated_minutes_effective: effective,
+          estimated_overridden: minutes !== null,
+        },
+        context,
+      );
+      await this.repository.audit(
+        {
+          shopId,
+          actorType: 'user',
+          actorId,
+          action:
+            minutes === null
+              ? 'order.estimate_reset'
+              : 'order.estimate_overridden',
+          entityType: 'order',
+          entityId: orderId,
+          before: {
+            estimatedMinutes: order.estimated_minutes_effective,
+            overridden: order.estimated_overridden,
+          },
+          after: { estimatedMinutes: effective, overridden: minutes !== null },
+        },
+        context,
+      );
+      return this.getShopOrder(shopId, orderId);
+    });
+  }
+
+  async transitionPayment(
+    shopId: string,
+    orderId: string,
+    action: 'confirm' | 'not_received',
+    actorId: string,
+  ) {
+    return this.repository.transaction(async (context) => {
+      const order = await this.repository.getOrder(
+        shopId,
+        orderId,
+        context.manager,
+        true,
+      );
+      if (!order) throw new NotFoundException('Order not found');
+      const current = String(order.payment_status) as PaymentStatus;
+      const next =
+        action === 'confirm'
+          ? PaymentStatus.Confirmed
+          : PaymentStatus.NotReceived;
+      const allowed =
+        action === 'confirm'
+          ? [PaymentStatus.Unpaid, PaymentStatus.AwaitingConfirmation].includes(
+              current,
+            )
+          : current === PaymentStatus.AwaitingConfirmation;
+      if (!allowed)
+        throw new ConflictException('Payment status transition is not allowed');
+      await this.repository.updateOrder(
+        shopId,
+        orderId,
+        { payment_status: next },
+        context,
+      );
+      await this.repository.setProofReview(
+        shopId,
+        orderId,
+        action === 'confirm' ? 'accepted' : 'not_received',
+        context,
+      );
+      await this.repository.audit(
+        {
+          shopId,
+          actorType: 'user',
+          actorId,
+          action: `payment.${next}`,
+          entityType: 'order',
+          entityId: orderId,
+          before: { paymentStatus: current },
+          after: { paymentStatus: next },
+        },
+        context,
+      );
+      return this.getShopOrder(shopId, orderId);
+    });
+  }
+
+  async attachReplacementProof(
+    orderId: string,
+    uploadId: string,
+    identity: CustomerIdentity | undefined,
+    guestToken: string | undefined,
+  ) {
+    return this.repository.transaction(async (context) => {
+      const order = await this.repository.orderById(orderId);
+      if (!order) throw new NotFoundException('Order not found');
+      const shopId = String(order.shop_id);
+      const locked = await this.repository.getOrder(
+        shopId,
+        orderId,
+        context.manager,
+        true,
+      );
+      if (!locked) throw new NotFoundException('Order not found');
+      this.assertOrderCredential(locked, identity, guestToken);
+      if (locked.payment_status !== PaymentStatus.NotReceived)
+        throw new ConflictException(
+          'A replacement proof is only accepted after a proof is marked not received',
+        );
+      const upload = await this.repository.uploadForClaim(
+        shopId,
+        uploadId,
+        context,
+      );
+      if (!upload)
+        throw new NotFoundException(
+          'Payment proof upload not found or already claimed',
+        );
+      if (
+        upload.phone_e164 !== locked.customer_phone ||
+        (upload.customer_id &&
+          upload.customer_id !== (identity?.customerId ?? null))
+      )
+        throw new ForbiddenException('Payment proof does not match this order');
+      await this.repository.attachUpload(upload.id, orderId, context);
+      await this.repository.updateOrder(
+        shopId,
+        orderId,
+        { payment_status: PaymentStatus.AwaitingConfirmation },
+        context,
+      );
+      await this.repository.audit(
+        {
+          shopId,
+          actorType: identity ? 'customer' : 'guest',
+          actorId: identity?.customerId ?? null,
+          action: 'payment.awaiting_confirmation',
+          entityType: 'order',
+          entityId: orderId,
+          before: { paymentStatus: PaymentStatus.NotReceived },
+          after: {
+            paymentStatus: PaymentStatus.AwaitingConfirmation,
+            uploadId,
+          },
+        },
+        context,
+      );
+      return this.getGuestOrCustomerOrder(
+        locked,
+        identity,
+        guestToken,
+        context,
+      );
+    });
+  }
+
+  async guestStatus(orderId: string, token: string) {
+    const order = await this.repository.orderById(orderId);
+    if (!order) throw new NotFoundException('Order not found');
+    this.assertOrderCredential(order, undefined, token);
+    return this.detailView(String(order.shop_id), order);
+  }
+
+  async customerOrderById(identity: CustomerIdentity, orderId: string) {
+    const order = await this.repository.orderById(orderId);
+    if (
+      !order ||
+      order.shop_id !== identity.shopId ||
+      order.customer_id !== identity.customerId
+    )
+      throw new NotFoundException('Order not found');
+    return this.detailView(identity.shopId, order);
+  }
+
+  async customerOrders(
+    identity: CustomerIdentity,
+    page: number,
+    limit: number,
+  ) {
+    const result = await this.repository.customerOrders(
+      identity.shopId,
+      identity.customerId,
+      page,
+      limit,
+    );
+    return {
+      data: result.data.map((order) => this.orderView(order)),
+      meta: { page, limit, total: result.total },
+    };
+  }
+
+  async revokeGuestAccess(shopId: string, orderId: string, actorId: string) {
+    return this.repository.transaction(async (context) => {
+      const order = await this.repository.getOrder(
+        shopId,
+        orderId,
+        context.manager,
+        true,
+      );
+      if (!order) throw new NotFoundException('Order not found');
+      if (!order.guest_token_hash || order.guest_token_revoked_at)
+        throw new ConflictException('Guest access is not active');
+      await this.repository.updateOrder(
+        shopId,
+        orderId,
+        { guest_token_revoked_at: new Date() },
+        context,
+      );
+      await this.repository.audit(
+        {
+          shopId,
+          actorType: 'user',
+          actorId,
+          action: 'order.guest_access_revoked',
+          entityType: 'order',
+          entityId: orderId,
+        },
+        context,
+      );
+      return { revoked: true };
+    });
+  }
+
+  async paymentProof(token: string) {
+    const path = this.shareLinks.resolve(token);
+    return this.storage.read(path);
+  }
+
+  async cleanupAbandonedUploads() {
+    const rows = await this.repository.cleanupUploads();
+    await Promise.all(
+      rows.map((row) =>
+        this.storage.remove(row.file_path).catch(() => undefined),
+      ),
+    );
+    return rows.length;
+  }
+
+  private async canonicalize(
+    input: CheckoutDto,
+    shopId: string,
+    identity: CustomerIdentity | undefined,
+    context: TransactionContext,
+  ): Promise<CanonicalCheckout> {
+    let phone: string;
+    let name: string;
+    let customerId: string | null = null;
+    if (identity) {
+      if (identity.shopId !== shopId)
+        throw new ForbiddenException(
+          'Customer session belongs to another shop',
+        );
+      const customer = await this.customers.customerForOrder(
+        shopId,
+        identity.customerId,
+        context,
+      );
+      if (!customer)
+        throw new UnauthorizedException('Customer session expired');
+      phone = customer.phone_e164;
+      name = customer.name;
+      customerId = identity.customerId;
+    } else {
+      if (!input.phone || !input.name?.trim())
+        throw new BadRequestException(
+          'Guest checkout requires a name and phone number',
+        );
+      phone = normalizePhone(input.phone);
+      name = input.name.trim();
+    }
+    return {
+      items: input.items
+        .map(({ productId, quantity }) => ({ productId, quantity }))
+        .sort((a, b) => a.productId.localeCompare(b.productId)),
+      paymentMethod: input.paymentMethod,
+      paymentProofUploadId: input.paymentProofUploadId ?? null,
+      phone,
+      name,
+      address: input.address?.trim() || null,
+      notes: input.notes?.trim() || null,
+      customerId,
+    };
+  }
+
+  private assertUploadMatches(
+    upload: CheckoutUploadRecord | undefined,
+    input: CanonicalCheckout,
+  ) {
+    if (!upload)
+      throw new NotFoundException(
+        'Payment proof upload not found or already claimed',
+      );
+    if (
+      upload.phone_e164 !== input.phone ||
+      (upload.customer_id && upload.customer_id !== input.customerId)
+    )
+      throw new ForbiddenException(
+        'Payment proof does not match this checkout',
+      );
+  }
+
+  private async detailView(
+    shopId: string,
+    order: Record<string, unknown>,
+    context?: TransactionContext,
+  ) {
+    const orderId = String(order.id);
+    const items = await this.repository.orderItems(
+      shopId,
+      orderId,
+      context?.manager,
+    );
+    const proofs = await this.repository.orderProofs(
+      shopId,
+      orderId,
+      context?.manager,
+    );
+    return {
+      ...this.orderView(order),
+      items: items.map((item) => ({
+        id: item.id,
+        productId: item.product_id,
+        name: item.name,
+        unitPriceMinor: Number(item.unit_price_minor),
+        quantity: Number(item.quantity),
+        prepTimeMinutes: Number(item.prep_time_minutes),
+        lineTotalMinor: Number(item.line_total_minor),
+      })),
+      paymentProofs: proofs.map((proof) => ({
+        id: proof.id,
+        status: proof.review_status,
+        createdAt: proof.created_at,
+        url: this.proofUrl(String(proof.file_path)),
+      })),
+    };
+  }
+
+  private orderView(order: Record<string, unknown>) {
+    return {
+      id: order.id,
+      shopId: order.shop_id,
+      orderNumber: order.order_number,
+      customerId: order.customer_id,
+      customerName: order.customer_name,
+      customerPhone: order.customer_phone,
+      address: order.address,
+      notes: order.notes,
+      paymentMethod: order.payment_method,
+      paymentStatus: order.payment_status,
+      status: order.status,
+      rejectionReason: order.rejection_reason,
+      subtotalMinor: Number(order.subtotal_minor),
+      totalMinor: Number(order.total_minor),
+      estimatedMinutesAuto: Number(order.estimated_minutes_auto),
+      estimatedMinutesEffective: Number(order.estimated_minutes_effective),
+      estimatedOverridden: order.estimated_overridden,
+      revision: Number(order.revision),
+      acceptedAt: order.accepted_at,
+      completedAt: order.completed_at,
+      rejectedAt: order.rejected_at,
+      createdAt: order.created_at,
+      updatedAt: order.updated_at,
+    };
+  }
+
+  private assertOrderCredential(
+    order: Record<string, unknown>,
+    identity: CustomerIdentity | undefined,
+    token: string | undefined,
+  ) {
+    if (identity) {
+      if (
+        identity.shopId === order.shop_id &&
+        identity.customerId === order.customer_id
+      )
+        return;
+      throw new NotFoundException('Order not found');
+    }
+    if (
+      typeof token !== 'string' ||
+      typeof order.guest_token_hash !== 'string' ||
+      order.guest_token_revoked_at ||
+      !(order.guest_token_expires_at instanceof Date) ||
+      order.guest_token_expires_at <= new Date()
+    )
+      throw new NotFoundException('Order not found');
+    const stored = Buffer.from(order.guest_token_hash, 'hex');
+    const actual = Buffer.from(this.hashToken(token), 'hex');
+    if (stored.length !== actual.length || !timingSafeEqual(stored, actual))
+      throw new NotFoundException('Order not found');
+  }
+
+  private async getGuestOrCustomerOrder(
+    order: Record<string, unknown>,
+    identity: CustomerIdentity | undefined,
+    token: string | undefined,
+    context: TransactionContext,
+  ) {
+    this.assertOrderCredential(order, identity, token);
+    const updated = await this.repository.getOrder(
+      String(order.shop_id),
+      String(order.id),
+      context.manager,
+    );
+    if (!updated) throw new NotFoundException('Order not found');
+    return this.detailView(String(order.shop_id), updated, context);
+  }
+
+  private proofUrl(path: string) {
+    const token = this.shareLinks.issue(
+      path,
+      new Date(Date.now() + ORDER_LIMITS.proofLinkHours * 60 * 60 * 1000),
+    );
+    return `${this.apiUrl}/public/payment-proofs/${encodeURIComponent(token)}`;
+  }
+
+  private whatsappUrl(
+    phone: string | null,
+    order: {
+      orderNumber: string;
+      name: string;
+      phone: string;
+      lines: { name: string; quantity: number }[];
+      totalMinor: number;
+      proofUrl: string | null;
+    },
+  ) {
+    if (!phone) return null;
+    const message = [
+      `New FoodSaaS order ${order.orderNumber}`,
+      `Customer: ${order.name} (${order.phone})`,
+      ...order.lines.map((line) => `${line.quantity} × ${line.name}`),
+      `Total: PKR ${(order.totalMinor / 100).toFixed(2)}`,
+      ...(order.proofUrl ? [`Payment proof: ${order.proofUrl}`] : []),
+    ].join('\n');
+    return `https://wa.me/${phone.replace(/\D/g, '')}?text=${encodeURIComponent(message)}`;
+  }
+
+  private encryptResult(value: unknown) {
+    const key = Buffer.from(
+      this.config.getOrThrow<string>('IDEMPOTENCY_ENCRYPTION_KEY'),
+    );
+    if (key.length !== 32)
+      throw new Error('IDEMPOTENCY_ENCRYPTION_KEY must be 32 bytes');
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', key, iv);
+    const ciphertext = Buffer.concat([
+      cipher.update(JSON.stringify(value)),
+      cipher.final(),
+    ]);
+    return [iv, cipher.getAuthTag(), ciphertext]
+      .map((part) => part.toString('base64url'))
+      .join('.');
+  }
+
+  private decryptResult(value: string) {
+    const [iv, tag, ciphertext] = value
+      .split('.')
+      .map((part) => Buffer.from(part, 'base64url'));
+    const decipher = createDecipheriv(
+      'aes-256-gcm',
+      Buffer.from(this.config.getOrThrow<string>('IDEMPOTENCY_ENCRYPTION_KEY')),
+      iv,
+    );
+    decipher.setAuthTag(tag);
+    return JSON.parse(
+      Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString(
+        'utf8',
+      ),
+    ) as Record<string, unknown>;
+  }
+
+  private hashToken(token: string) {
+    return createHash('sha256').update(token).digest('hex');
+  }
+
+  private imageExtension(buffer: Buffer, mime: string) {
+    if (
+      mime === 'image/png' &&
+      buffer
+        .subarray(0, 8)
+        .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+    )
+      return 'png';
+    if (
+      mime === 'image/jpeg' &&
+      buffer[0] === 0xff &&
+      buffer[1] === 0xd8 &&
+      buffer[2] === 0xff
+    )
+      return 'jpg';
+    throw new BadRequestException(
+      'Payment proof must be a valid PNG or JPEG image',
+    );
+  }
+
+  private async shopIdForSlug(slug: string) {
+    return this.repository.transaction(async (context) => {
+      const shop = await this.repository.shopBySlug(slug, context.manager);
+      if (!shop) throw new NotFoundException('Shop not found');
+      return shop.id;
+    });
+  }
+
+  private dayBoundary(value: string, end: boolean) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+    if (!match) throw new BadRequestException('Date filter is invalid');
+    const [, y, m, d] = match;
+    const date = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+    if (date.toISOString().slice(0, 10) !== `${y}-${m}-${d}`)
+      throw new BadRequestException('Date filter is invalid');
+    if (end) date.setUTCDate(date.getUTCDate() + 1);
+    date.setUTCHours(-5);
+    return date;
+  }
+
+  private shopUnavailable() {
+    return new ForbiddenException({
+      code: 'SHOP_UNAVAILABLE',
+      message: 'This storefront is currently unavailable',
+    });
   }
 }

@@ -32,6 +32,20 @@ export class Order {
   status!: string;
   @Column({ name: 'rejection_reason', type: 'text', nullable: true })
   rejectionReason!: string | null;
+  @Column({ name: 'guest_token_hash', type: 'text', nullable: true })
+  guestTokenHash!: string | null;
+  @Column({
+    name: 'guest_token_expires_at',
+    type: 'timestamptz',
+    nullable: true,
+  })
+  guestTokenExpiresAt!: Date | null;
+  @Column({
+    name: 'guest_token_revoked_at',
+    type: 'timestamptz',
+    nullable: true,
+  })
+  guestTokenRevokedAt!: Date | null;
   @Column({ name: 'subtotal_minor', type: 'integer', nullable: false })
   subtotalMinor!: number;
   @Column({ name: 'total_minor', type: 'integer', nullable: false })
