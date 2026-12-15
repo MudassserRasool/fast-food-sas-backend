@@ -11,6 +11,7 @@ export enum StorageVisibility {
 
 export interface StorageWrite {
   ownerId: string;
+  resourceId?: string;
   bytes: Buffer;
   extension: string;
   visibility: StorageVisibility;
@@ -40,7 +41,9 @@ export class DiskStorageService implements StorageService {
   async write(input: StorageWrite): Promise<string> {
     if (
       !/^[a-zA-Z0-9-]{1,64}$/.test(input.ownerId) ||
-      !/^[a-z0-9]{2,5}$/.test(input.extension)
+      !/^[a-z0-9]{2,5}$/.test(input.extension) ||
+      (input.resourceId !== undefined &&
+        !/^[a-zA-Z0-9-]{1,64}$/.test(input.resourceId))
     ) {
       throw new BadRequestException('Invalid storage filename');
     }
@@ -54,6 +57,7 @@ export class DiskStorageService implements StorageService {
       '/' +
       input.ownerId +
       '/' +
+      (input.resourceId ? input.resourceId + '/' : '') +
       randomUUID() +
       '.' +
       input.extension;

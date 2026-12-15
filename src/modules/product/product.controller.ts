@@ -1,42 +1,135 @@
 import {
-  Controller,
-  Get,
-  Post,
-  Body,
-  Patch,
-  Param,
-  Delete,
+  BadRequestException,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiConsumes } from '@nestjs/swagger';
+import { ArrangeImagesDto } from './dto/arrange-images.dto';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ProductService } from './product.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
+import { ListProductsDto } from './dto/list-products.dto';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { Role } from '../../common/constants/access';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { TenantGuard } from '../../common/guards/tenant.guard';
+import type { PanelIdentity } from '../auth/auth.service';
 
-@Controller('product')
+@ApiTags('Products')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
+@Roles(Role.Shopkeeper)
+@Controller('products')
 export class ProductController {
-  constructor(private readonly productService: ProductService) {}
-
-  @Post()
-  create(@Body() createProductDto: CreateProductDto) {
-    return this.productService.create(createProductDto);
-  }
+  constructor(private readonly products: ProductService) {}
 
   @Get()
-  findAll() {
-    return this.productService.findAll();
+  @ApiOperation({ summary: 'List own products (shopkeeper)' })
+  list(
+    @Req() request: { user: PanelIdentity },
+    @Query() query: ListProductsDto,
+  ) {
+    return this.products.list(request.user.shopId!, query);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.productService.findOne(+id);
+  @ApiOperation({ summary: 'Read an own product (shopkeeper)' })
+  get(
+    @Req() request: { user: PanelIdentity },
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.products.get(request.user.shopId!, id);
+  }
+
+  @Post()
+  @ApiOperation({ summary: 'Create an own product (shopkeeper)' })
+  create(
+    @Req() request: { user: PanelIdentity },
+    @Body() input: CreateProductDto,
+  ) {
+    return this.products.create(request.user.shopId!, input);
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateProductDto: UpdateProductDto) {
-    return this.productService.update(+id, updateProductDto);
+  @ApiOperation({ summary: 'Update an own product (shopkeeper)' })
+  update(
+    @Req() request: { user: PanelIdentity },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: UpdateProductDto,
+  ) {
+    return this.products.update(request.user.shopId!, id, input);
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.productService.remove(+id);
+  @ApiOperation({ summary: 'Delete an own product (shopkeeper)' })
+  remove(
+    @Req() request: { user: PanelIdentity },
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.products.remove(request.user.shopId!, id);
+  }
+  @Post(':id/images')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+    }),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Upload an image to an own product (shopkeeper)' })
+  uploadImage(
+    @Req() request: { user: PanelIdentity },
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file?: { buffer: Buffer; mimetype: string },
+  ) {
+    if (!file) throw new BadRequestException('An image is required');
+    return this.products.uploadImage(
+      request.user.shopId!,
+      id,
+      file.buffer,
+      file.mimetype,
+    );
+  }
+
+  @Patch(':id/images')
+  @ApiOperation({
+    summary: 'Reorder images and select the main image (shopkeeper)',
+  })
+  arrangeImages(
+    @Req() request: { user: PanelIdentity },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: ArrangeImagesDto,
+  ) {
+    return this.products.arrangeImages(
+      request.user.shopId!,
+      id,
+      input.ids,
+      input.mainId,
+    );
+  }
+
+  @Delete(':id/images/:imageId')
+  @ApiOperation({ summary: 'Delete an own product image (shopkeeper)' })
+  removeImage(
+    @Req() request: { user: PanelIdentity },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('imageId', ParseUUIDPipe) imageId: string,
+  ) {
+    return this.products.removeImage(request.user.shopId!, id, imageId);
   }
 }

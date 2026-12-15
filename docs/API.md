@@ -56,3 +56,22 @@ A failed tone database insert removes its newly written file. Tone deletion chan
 Status changes accept action (approve, suspend or reactivate) and reason for suspension. Suspension revokes existing shopkeeper sessions in the same transaction as the shop change and audit entry. A connected domain can be assigned only after a hostname is set. Shopkeeper profile updates omit admin-controlled domain, OTP and suspension fields.
 
 List results contain data and pagination metadata within the JSON result. Tone uploads allow WAV or MP3 with matching MIME and signature, up to 5 MB.
+
+## Menu and images
+
+| Frontend operation | Endpoint | Access |
+| --- | --- | --- |
+| listProducts | GET /api/v1/products | Shopkeeper |
+| getProduct | GET /api/v1/products/:id | Shopkeeper |
+| createProduct | POST /api/v1/products | Shopkeeper |
+| updateProduct | PATCH /api/v1/products/:id | Shopkeeper |
+| deleteProduct | DELETE /api/v1/products/:id | Shopkeeper |
+| Category management | GET, POST /api/v1/categories and GET, PATCH, DELETE /api/v1/categories/:id | Shopkeeper |
+| Storefront products | GET /api/v1/menu/:slug | Public under shop-state policy |
+| Upload image | POST /api/v1/products/:id/images with multipart file | Shopkeeper |
+| Reorder and set main | PATCH /api/v1/products/:id/images with ids and mainId | Shopkeeper |
+| Delete image | DELETE /api/v1/products/:id/images/:imageId | Shopkeeper |
+
+Product input uses categoryId, priceMinor and prepTimeMinutes. The frontend adapter converts major-unit numeric prices to integer PKR minor units. List filters accept page, limit, categoryId, search and sort (name, price or newest). Public menu responses include image IDs, ordering, main flag and URLs under /api/v1/menu/:slug/products/:productId/images/:imageId. These URLs enforce current shop state and return Cache-Control no-store.
+
+PNG and JPEG uploads require matching MIME and signatures and permit at most 5 MB per image and five images per product. Files are stored under public/shopId/productId. A failed image record write removes the newly stored file. Deleting the main image selects the first remaining image as main. Reorder requests include every current image ID exactly once.

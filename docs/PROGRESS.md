@@ -41,3 +41,13 @@ GitHub Actions run 49553425701 passed all five checks for Phase 2 commit 3a668b6
 In progress on feat/phase-03-shops-storage.
 
 Phase 3 local verification now passes 128 unit tests with coverage thresholds met, 25 HTTP tests and 24 PostgreSQL integration tests. Health checks remain bounded at 1.5 seconds while general database operations permit 30 seconds. Integration tests reset only the dedicated food_test schema before migration checks, allowing recovery from interrupted fixture cleanup.
+
+GitHub Actions run 49556624212 passed all five Phase 3 checks for commit 3e29eba.
+
+## Phase 4 · Menu
+
+In progress on feat/phase-04-menu. Category operations scope every repository query by the authenticated shop. Category deletion maps the database active-product constraint to an HTTP conflict.
+
+Phase 4 HTTP verification passes 36 tests, covering product/category ownership across two shops, stock visibility, inactive filtering, five-image enforcement, reordering, main-image replacement, deletion and image access under every suspension mode. The migration/constraint suite passes 24 tests. Public product responses include image routes that enforce the current shop state.
+
+Phase 4 final local gates passed with 167 unit tests and per-service coverage thresholds met. CategoryService has 100% lines and 95% branches, ProductService has 100% lines and 92.59% branches. Lint, production build, database integration and HTTP suites passed. Remote CI is pending the phase push.

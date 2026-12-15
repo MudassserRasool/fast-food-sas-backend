@@ -100,7 +100,9 @@
       "modules/tone/tone.service.ts",
       "modules/platform-settings/platform-settings.service.ts",
       "core/storage/storage.service.ts",
-      "core/storage/share-link.service.ts"
+      "core/storage/share-link.service.ts",
+      "modules/category/category.service.ts",
+      "modules/product/product.service.ts"
     ],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node",
@@ -147,6 +149,14 @@
         "branches": 80
       },
       "./src/core/storage/share-link.service.ts": {
+        "lines": 85,
+        "branches": 80
+      },
+      "./src/modules/category/category.service.ts": {
+        "lines": 85,
+        "branches": 80
+      },
+      "./src/modules/product/product.service.ts": {
         "lines": 85,
         "branches": 80
       }

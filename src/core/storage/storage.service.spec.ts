@@ -28,6 +28,16 @@ describe('DiskStorageService', () => {
     expect(jest.mocked(writeFile).mock.calls).toHaveLength(1);
   });
 
+  it('writes into a product subfolder', async () => {
+    expect(await service.write({ ...valid, resourceId: 'product' })).toMatch(
+      /^public\/shop\/product\//,
+    );
+  });
+  it('rejects a traversal resource ID', async () => {
+    await expect(
+      service.write({ ...valid, resourceId: '../product' }),
+    ).rejects.toThrow();
+  });
   it('rejects traversal in a filename', async () => {
     await expect(
       service.write({ ...valid, ownerId: '../shop' }),
