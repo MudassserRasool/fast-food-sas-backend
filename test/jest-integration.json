@@ -1,0 +1,5 @@
+{
+  "testEnvironment": "node",
+  "testRegex": "\\.integration-spec\\.ts$",
+  "transform": { "^.+\\.ts$": "ts-jest" }
+}

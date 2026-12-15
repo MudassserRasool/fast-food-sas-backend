@@ -14,25 +14,31 @@
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
-    "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
+    "lint": "eslint \"{src,apps,libs,test}/**/*.ts\"",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./test/jest-e2e.json"
+    "test:e2e": "jest --config ./test/jest-e2e.json --runInBand",
+    "migration:run": "typeorm migration:run -d dist/core/database/data-source.js",
+    "migration:revert": "typeorm migration:revert -d dist/core/database/data-source.js",
+    "test:integration": "jest --config test/jest-integration.json --runInBand"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",
-    "@nestjs/config": "^12.1.1",
+    "@nestjs/config": "^4.0.4",
     "@nestjs/core": "^11.0.1",
     "@nestjs/mapped-types": "*",
     "@nestjs/platform-express": "^11.0.1",
-    "@nestjs/platform-socket.io": "^12.7.0",
-    "@nestjs/websockets": "^12.7.0",
+    "@nestjs/platform-socket.io": "^11.2.13",
+    "@nestjs/swagger": "^11.4.8",
+    "@nestjs/websockets": "^11.2.13",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
+    "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "typeorm": "^0.3.31"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.2.0",
@@ -71,9 +77,21 @@
       "^.+\\.(t|j)s$": "ts-jest"
     },
     "collectCoverageFrom": [
-      "**/*.(t|j)s"
+      "app.service.ts",
+      "core/database/database.service.ts"
     ],
     "coverageDirectory": "../coverage",
-    "testEnvironment": "node"
-  }
+    "testEnvironment": "node",
+    "coverageThreshold": {
+      "./src/app.service.ts": {
+        "lines": 85,
+        "branches": 80
+      },
+      "./src/core/database/database.service.ts": {
+        "lines": 85
+      }
+    },
+    "coverageProvider": "v8"
+  },
+  "packageManager": "pnpm@10.26.1"
 }

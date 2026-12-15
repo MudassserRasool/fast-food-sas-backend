@@ -4,7 +4,7 @@ import { UpdateCustomerDto } from './dto/update-customer.dto';
 
 @Injectable()
 export class CustomerService {
-  create(createCustomerDto: CreateCustomerDto) {
+  create(_createCustomerDto: CreateCustomerDto) {
     return 'This action adds a new customer';
   }
 
@@ -16,7 +16,7 @@ export class CustomerService {
     return `This action returns a #${id} customer`;
   }
 
-  update(id: number, updateCustomerDto: UpdateCustomerDto) {
+  update(id: number, _updateCustomerDto: UpdateCustomerDto) {
     return `This action updates a #${id} customer`;
   }
 

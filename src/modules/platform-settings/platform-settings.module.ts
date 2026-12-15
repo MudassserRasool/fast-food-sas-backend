@@ -4,6 +4,6 @@ import { PlatformSettingsService } from './platform-settings.service';
 
 @Module({
   controllers: [PlatformSettingsController],
-  providers: [PlatformSettingsService]
+  providers: [PlatformSettingsService],
 })
 export class PlatformSettingsModule {}

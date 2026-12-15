@@ -1,25 +1,71 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
+import type { INestApplication } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
 import request from 'supertest';
-import { App } from 'supertest/types';
-import { AppModule } from './../src/app.module';
+import { DataSource } from 'typeorm';
+import { configureApp } from '../src/config/configure-app';
+import { AppModule } from '../src/app.module';
+import type { Server } from 'node:http';
 
-describe('AppController (e2e)', () => {
-  let app: INestApplication<App>;
-
-  beforeEach(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
-
-    app = moduleFixture.createNestApplication();
+describe('Foundation HTTP', () => {
+  let app: INestApplication;
+  beforeAll(async () => {
+    app = await NestFactory.create(AppModule, {
+      logger: false,
+      abortOnError: false,
+    });
+    configureApp(app);
     await app.init();
   });
 
-  it('/ (GET)', () => {
-    return request(app.getHttpServer())
-      .get('/')
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  it('reports readiness', async () => {
+    await request(app.getHttpServer() as Server)
+      .get('/api/v1/health')
+      .expect(200, {
+        success: true,
+        data: { status: 'ready' },
+      });
+  });
+
+  it('exposes OpenAPI as unwrapped JSON', async () => {
+    await request(app.getHttpServer() as Server)
+      .get('/api/docs-json')
       .expect(200)
-      .expect('Hello World!');
+      .expect((res) => {
+        expect(res.body).toHaveProperty('paths./api/v1/health');
+      });
+  });
+
+  it('does not expose the generated order controller', async () => {
+    await request(app.getHttpServer() as Server)
+      .get('/api/v1/order')
+      .expect(404);
+  });
+
+  it('returns a request ID when PostgreSQL cannot answer', async () => {
+    const query = jest
+      .spyOn(app.get(DataSource), 'query')
+      .mockRejectedValueOnce(new Error('connection lost'));
+    try {
+      await request(app.getHttpServer() as Server)
+        .get('/api/v1/health')
+        .expect(503)
+        .expect((res) => {
+          expect(res.body).toEqual({
+            success: false,
+            data: null,
+            error: {
+              code: 'SERVICE_UNAVAILABLE',
+              message: 'Database is unavailable',
+              requestId: res.headers['x-request-id'],
+            },
+          });
+        });
+    } finally {
+      query.mockRestore();
+    }
   });
 });

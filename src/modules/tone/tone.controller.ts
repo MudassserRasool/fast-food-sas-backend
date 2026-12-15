@@ -1,4 +1,12 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+} from '@nestjs/common';
 import { ToneService } from './tone.service';
 import { CreateToneDto } from './dto/create-tone.dto';
 import { UpdateToneDto } from './dto/update-tone.dto';

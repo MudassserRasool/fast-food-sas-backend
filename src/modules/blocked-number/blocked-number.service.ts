@@ -4,7 +4,7 @@ import { UpdateBlockedNumberDto } from './dto/update-blocked-number.dto';
 
 @Injectable()
 export class BlockedNumberService {
-  create(createBlockedNumberDto: CreateBlockedNumberDto) {
+  create(_createBlockedNumberDto: CreateBlockedNumberDto) {
     return 'This action adds a new blockedNumber';
   }
 
@@ -16,7 +16,7 @@ export class BlockedNumberService {
     return `This action returns a #${id} blockedNumber`;
   }
 
-  update(id: number, updateBlockedNumberDto: UpdateBlockedNumberDto) {
+  update(id: number, _updateBlockedNumberDto: UpdateBlockedNumberDto) {
     return `This action updates a #${id} blockedNumber`;
   }
 

@@ -1,7 +1,23 @@
 import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { DataSource } from 'typeorm';
 import { DatabaseService } from './database.service';
+import { databaseOptions } from './database-options';
 
 @Module({
-  providers: [DatabaseService]
+  providers: [
+    {
+      provide: DataSource,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) =>
+        new DataSource(
+          databaseOptions({
+            DATABASE_URL: config.getOrThrow<string>('DATABASE_URL'),
+          }),
+        ).initialize(),
+    },
+    DatabaseService,
+  ],
+  exports: [DatabaseService],
 })
 export class DatabaseModule {}

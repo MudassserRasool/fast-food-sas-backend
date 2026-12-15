@@ -1,4 +1,12 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+} from '@nestjs/common';
 import { BlockedNumberService } from './blocked-number.service';
 import { CreateBlockedNumberDto } from './dto/create-blocked-number.dto';
 import { UpdateBlockedNumberDto } from './dto/update-blocked-number.dto';
@@ -23,7 +31,10 @@ export class BlockedNumberController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateBlockedNumberDto: UpdateBlockedNumberDto) {
+  update(
+    @Param('id') id: string,
+    @Body() updateBlockedNumberDto: UpdateBlockedNumberDto,
+  ) {
     return this.blockedNumberService.update(+id, updateBlockedNumberDto);
   }
 

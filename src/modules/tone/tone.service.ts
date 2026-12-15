@@ -4,7 +4,7 @@ import { UpdateToneDto } from './dto/update-tone.dto';
 
 @Injectable()
 export class ToneService {
-  create(createToneDto: CreateToneDto) {
+  create(_createToneDto: CreateToneDto) {
     return 'This action adds a new tone';
   }
 
@@ -16,7 +16,7 @@ export class ToneService {
     return `This action returns a #${id} tone`;
   }
 
-  update(id: number, updateToneDto: UpdateToneDto) {
+  update(id: number, _updateToneDto: UpdateToneDto) {
     return `This action updates a #${id} tone`;
   }
 
