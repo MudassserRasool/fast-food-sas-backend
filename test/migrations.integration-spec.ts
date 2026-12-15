@@ -2,21 +2,26 @@ import { DataSource } from 'typeorm';
 import { databaseOptions } from '../src/core/database/database-options';
 import { testDatabaseUrl } from './test-database';
 
-describe('Foundation migration', () => {
-  it('runs up and down against PostgreSQL', async () => {
+describe('Database migrations', () => {
+  it('applies, rolls back, and reapplies the core schema', async () => {
     const database = await new DataSource(
       databaseOptions({ DATABASE_URL: testDatabaseUrl() }),
     ).initialize();
+    const runner = database.createQueryRunner();
     try {
       await database.runMigrations();
-      expect(await database.createQueryRunner().hasTable('foundation')).toBe(
-        true,
-      );
+      expect(await runner.hasTable('foundation')).toBe(true);
+      expect(await runner.hasTable('orders')).toBe(true);
       await database.undoLastMigration();
-      expect(await database.createQueryRunner().hasTable('foundation')).toBe(
-        false,
-      );
+      expect(await runner.hasTable('orders')).toBe(false);
+      expect(await runner.hasTable('foundation')).toBe(true);
+      await database.runMigrations();
+      expect(await runner.hasTable('orders')).toBe(true);
+      await database.undoLastMigration();
+      await database.undoLastMigration();
+      expect(await runner.hasTable('foundation')).toBe(false);
     } finally {
+      await runner.release();
       await database.destroy();
     }
   });

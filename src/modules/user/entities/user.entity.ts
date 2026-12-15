@@ -1,1 +1,29 @@
-export class User {}
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
+} from 'typeorm';
+
+@Entity('users')
+export class User {
+  @PrimaryGeneratedColumn('uuid')
+  id!: string;
+  @Column({ name: 'email', type: 'text', nullable: false })
+  email!: string;
+  @Column({ name: 'password_hash', type: 'text', nullable: false })
+  passwordHash!: string;
+  @Column({ name: 'role', type: 'text', nullable: false })
+  role!: string;
+  @Column({ name: 'shop_id', type: 'uuid', nullable: true })
+  shopId!: string | null;
+  @Column({ name: 'status', type: 'text', nullable: false })
+  status!: string;
+  @Column({ name: 'last_login_at', type: 'timestamptz', nullable: true })
+  lastLoginAt!: Date | null;
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  createdAt!: Date;
+  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
+  updatedAt!: Date;
+}

@@ -11,3 +11,13 @@ Coverage applies to `AppService` and `DatabaseService`. The latter has no execut
 Remote CI must pass on this phase's commit before Phase 1 starts.
 
 Local verification passed with Node 25.3.0 and pnpm 10.26.1. Checks included frozen installation, lint, build, 11 unit tests with coverage, one migration integration test, four HTTP tests, and migration CLI run and revert from the production build. Database-backed checks used a separate `food_test` database in the running PostgreSQL 16 container.
+
+GitHub Actions run 49543252579 passed all five checks for commit `d18e194`.
+
+## Phase 1 · Core schema
+
+In progress on `feat/phase-01-schema`. The table and constraint contract is in `docs/schema.md`.
+
+The core migration and all 13 entity column maps now pass PostgreSQL checks. The integration suite currently has 19 passing tests, including schema rollback and reapply, cross-shop references, selected unique constraints, seed idempotency and snapshot preservation after product deletion. The remaining unique constraint cases and category deletion policy are now covered. Production admin provisioning is available through pnpm admin:provision.
+
+Phase 1 local gates passed with 24 database integration tests, four HTTP tests and 11 unit tests. Coverage is 100% lines and 80% branches for each in-scope service. Lint and production build passed. The seed is tested twice in CI with stable counts. Remote CI is pending the phase push.

@@ -1,12 +1,40 @@
+import { Tone } from '../../modules/tone/entities/tone.entity';
+import { Shop } from '../../modules/shop/entities/shop.entity';
+import { PlatformSettings } from '../../modules/platform-settings/entities/platform-settings.entity';
+import { User } from '../../modules/user/entities/user.entity';
+import { Customer } from '../../modules/customer/entities/customer.entity';
+import { BlockedNumber } from '../../modules/blocked-number/entities/blocked-number.entity';
+import { Category } from '../../modules/category/entities/category.entity';
+import { Product } from '../../modules/product/entities/product.entity';
+import { ProductImage } from '../../modules/product/entities/product-image.entity';
+import { Order } from '../../modules/order/entities/order.entity';
+import { OrderItem } from '../../modules/order/entities/order-item.entity';
+import { Receipt } from '../../modules/receipt/entities/receipt.entity';
+import { AuditLog } from '../../modules/user/entities/audit-log.entity';
 import { validateEnvironment } from '../../config/environment';
 import { Foundation1765800000000 } from './migrations/1765800000000-foundation';
+import { CoreSchema1765800001000 } from './migrations/1765800001000-core-schema';
 
 export function databaseOptions(env: Record<string, unknown>) {
   return {
     type: 'postgres' as const,
     url: validateEnvironment(env).DATABASE_URL,
-    entities: [],
-    migrations: [Foundation1765800000000],
+    entities: [
+      Tone,
+      Shop,
+      PlatformSettings,
+      User,
+      Customer,
+      BlockedNumber,
+      Category,
+      Product,
+      ProductImage,
+      Order,
+      OrderItem,
+      Receipt,
+      AuditLog,
+    ],
+    migrations: [Foundation1765800000000, CoreSchema1765800001000],
     synchronize: false,
     extra: {
       connectionTimeoutMillis: 1500,
