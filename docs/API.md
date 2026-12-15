@@ -145,3 +145,12 @@ The server emits `order.created`, `order.updated`, `order.payment_updated`, `otp
 | Open or download PDF | `GET /api/v1/public/receipts/:token` | Active receipt token |
 
 Receipts include shop details and logo when readable, order date and number, customer details, line items, totals, payment method and current payment/order status, estimate, and the order revision. PDF files are private. The database stores only a SHA-256 hash of a random share token. New links expire after 30 days. Regeneration preserves a still-valid link and expiry while rendering the latest revision; reissue rotates the link, and revoke invalidates it. The public route returns an inline PDF with no-store caching.
+
+## Dashboard statistics
+
+| Operation | Endpoint | Access |
+| --- | --- | --- |
+| Platform dashboard | `GET /api/v1/admin/stats/dashboard?from=YYYY-MM-DD&to=YYYY-MM-DD` | Super admin |
+| Shop dashboard | `GET /api/v1/shop/stats/dashboard?from=YYYY-MM-DD&to=YYYY-MM-DD&interval=hour` or `interval=day` | Own shopkeeper |
+
+Dates are inclusive Asia/Karachi calendar days. If only one date is provided, it is used for both ends; if neither is provided, the dashboard uses today. The metric `completedOrderValueByCompletionTime` sums all completed order value, including unpaid completed orders, by `completed_at`. Rejected orders do not contribute. The platform dashboard returns shop status counts, order and active customer totals, completed value, daily order creation trends, and top shops. The shop dashboard returns today's order counts by status, date-filtered completed value, hourly or daily order creation trends, the ten newest orders, and top completed products.

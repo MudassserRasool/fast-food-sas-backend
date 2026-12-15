@@ -91,3 +91,9 @@ Phase 8 local gates passed: 286 unit tests across 35 suites with coverage thresh
 Implemented PDF receipts through a PDFKit adapter. A receipt includes the shop identity and logo where readable, order and customer details, item snapshots, totals, payment and order status, estimate, and the order revision. Each order has one current receipt row and private stored PDF. Random public tokens are hashed in the database, expire after 30 days, and can be regenerated while retaining a valid link, reissued with a new token, or explicitly revoked. Generation locks the order row while assembling and publishing the revision snapshot.
 
 Phase 9 local gates passed: 293 unit tests across 36 suites with thresholds met (ReceiptService 100% lines and 82.14% branches); 26 PostgreSQL integration tests; 50 HTTP e2e tests across eight suites, including real PDF generation, fetch, concurrent regeneration, tenant denial, expiry and revocation; lint and production build. GitHub Actions run 49655982719 passed all five checks for commit f697e1d.
+
+## Phase 10 · Dashboards
+
+Implemented role-scoped platform and shop dashboards. Completed order value includes all completed orders regardless of payment status and is filtered and grouped by `completed_at`; rejected orders are excluded. Date ranges use inclusive Asia/Karachi calendar days. The shop dashboard includes today's status counts, hourly/daily order creation trends, ten recent orders and top completed products. Existing indexes cover tenant scoped orders and completed orders.
+
+Phase 10 local gates passed: 296 unit tests across 37 suites with coverage thresholds met (StatsService 100% lines and 84% branches); 26 PostgreSQL integration tests; 53 HTTP e2e tests across nine suites, including known totals over the Karachi midnight boundary and shop tenant isolation; lint and production build. Remote CI is pending the phase push.

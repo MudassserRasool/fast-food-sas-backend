@@ -19,6 +19,7 @@ import { OtpModule } from './modules/otp/otp.module';
 import { OrderModule } from './modules/order/order.module';
 import { RealtimeModule } from './core/realtime/realtime.module';
 import { ReceiptModule } from './modules/receipt/receipt.module';
+import { StatsModule } from './modules/stats/stats.module';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { ReceiptModule } from './modules/receipt/receipt.module';
     OrderModule,
     RealtimeModule,
     ReceiptModule,
+    StatsModule,
     ToneModule,
     PlatformSettingsModule,
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]),

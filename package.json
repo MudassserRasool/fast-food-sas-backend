@@ -118,7 +118,8 @@
       "modules/otp/otp.service.ts",
       "modules/order/order.service.ts",
       "core/realtime/realtime.gateway.ts",
-      "modules/receipt/receipt.service.ts"
+      "modules/receipt/receipt.service.ts",
+      "modules/stats/stats.service.ts"
     ],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node",
@@ -201,6 +202,10 @@
         "branches": 80
       },
       "./src/modules/receipt/receipt.service.ts": {
+        "lines": 85,
+        "branches": 80
+      },
+      "./src/modules/stats/stats.service.ts": {
         "lines": 85,
         "branches": 80
       }
