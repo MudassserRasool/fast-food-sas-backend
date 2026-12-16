@@ -255,11 +255,29 @@ describe('OtpService', () => {
     ).rejects.toThrow('blocked');
   });
 
+  it('does not create a request or contact the SMS provider while readiness is off', async () => {
+    repo.shop.mockResolvedValue({
+      id: 'shop',
+      status: 'approved',
+      otp_method: 'sms',
+      notification_tone_id: null,
+      twilio_ready: false,
+    });
+    await expect(
+      service.request('shop', '03001234567', 'ip'),
+    ).rejects.toMatchObject({
+      response: { code: 'SMS_OTP_UNAVAILABLE' },
+    });
+    expect(repo.create).not.toHaveBeenCalled();
+    expect(sms.send).not.toHaveBeenCalled();
+  });
+
   it('sends and verifies SMS through the provider adapter', async () => {
     repo.shop.mockResolvedValue({
       id: 'shop',
       status: 'approved',
       otp_method: 'sms',
+      twilio_ready: true,
     } as never);
     await service.request('shop', '03001234567', 'ip');
     expect(sms.send).toHaveBeenCalledWith('+923001234567');
@@ -302,6 +320,7 @@ describe('OtpService', () => {
       id: 'shop',
       status: 'approved',
       otp_method: 'sms',
+      twilio_ready: true,
     } as never);
     sms.send.mockRejectedValue(new Error('provider timeout'));
     await expect(service.request('shop', '03001234567', 'ip')).rejects.toThrow(
