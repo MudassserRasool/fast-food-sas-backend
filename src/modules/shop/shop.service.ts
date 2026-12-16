@@ -69,6 +69,12 @@ export class ShopService {
     return shop;
   }
 
+  async adminDetail(id: string) {
+    const shop = await this.get(id);
+    const [counts] = await this.repository.counts([id]);
+    return { ...shop, counts };
+  }
+
   async publicBySlug(slug: string) {
     return this.publicInfo(await this.repository.findBySlug(slug));
   }
@@ -125,6 +131,7 @@ export class ShopService {
       slug: shop.slug,
       name: shop.name,
       accentColor: shop.accentColor,
+      storeTheme: shop.storeTheme,
       logoUrl: shop.logoPath,
       state,
       whatsappNumber: shop.whatsappNumber,

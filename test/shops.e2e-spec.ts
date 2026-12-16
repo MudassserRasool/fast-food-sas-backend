@@ -1,3 +1,4 @@
+import { hash } from 'bcrypt';
 import { resetTestDatabase } from './reset-database';
 import { ToneRepository } from '../src/modules/tone/tone.repository';
 import type { INestApplication } from '@nestjs/common';
@@ -35,6 +36,48 @@ describe('Shop state HTTP', () => {
   afterAll(async () => {
     await resetTestDatabase(database);
     await app.close();
+  });
+
+  it('scopes shop detail to administrators and publishes the saved theme', async () => {
+    const server = app.getHttpServer() as Server;
+    const password = 'fixture-password';
+    await database.query(
+      "INSERT INTO users (email,password_hash,role,shop_id,status) VALUES ('admin-detail@fixture.invalid',$1,'super_admin',NULL,'active'),('owner-detail@fixture.invalid',$1,'shopkeeper',$2,'active')",
+      [await hash(password, 4), id],
+    );
+    const signIn = async (email: string) => {
+      const result = await request(server)
+        .post('/api/v1/auth/login')
+        .send({ email, password })
+        .expect(201);
+      return (result.body as { data: { accessToken: string } }).data
+        .accessToken;
+    };
+    const owner = await signIn('owner-detail@fixture.invalid');
+    const admin = await signIn('admin-detail@fixture.invalid');
+
+    await request(server).get(`/api/v1/shops/${id}`).expect(401);
+    await request(server)
+      .get(`/api/v1/shops/${id}`)
+      .set('Authorization', `Bearer ${owner}`)
+      .expect(403);
+    const response = await request(server)
+      .get(`/api/v1/shops/${id}`)
+      .set('Authorization', `Bearer ${admin}`)
+      .expect(200);
+    expect(response.body).toMatchObject({
+      data: { id, counts: { orders: '0', customers: '0' } },
+    });
+
+    await request(server)
+      .patch('/api/v1/shops/me')
+      .set('Authorization', `Bearer ${owner}`)
+      .send({ storeTheme: 'grocery' })
+      .expect(200);
+    const storefront = await request(server)
+      .get('/api/v1/shops/public/state-shop')
+      .expect(200);
+    expect(storefront.body).toMatchObject({ data: { storeTheme: 'grocery' } });
   });
 
   it.each([

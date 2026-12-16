@@ -2,6 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { PartialType } from '@nestjs/swagger';
 import {
   IsEnum,
+  IsIn,
   Matches,
   IsOptional,
   IsString,
@@ -20,6 +21,14 @@ export class UpdateShopDto extends PartialType(CreateShopDto) {
   @IsOptional()
   @Matches(/^#[0-9a-fA-F]{6}$/)
   accentColor?: string;
+
+  @ApiProperty({
+    enum: ['restaurant', 'grocery', 'electronics'],
+    required: false,
+  })
+  @IsOptional()
+  @IsIn(['restaurant', 'grocery', 'electronics'])
+  storeTheme?: 'restaurant' | 'grocery' | 'electronics';
 
   @ApiProperty({ required: false })
   @IsOptional()

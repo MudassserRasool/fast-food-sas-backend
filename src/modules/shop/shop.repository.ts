@@ -24,11 +24,7 @@ export class ShopRepository {
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();
-    const counts: { shop_id: string; orders: string; customers: string }[] =
-      await this.database.query(
-        'SELECT s.id AS shop_id, (SELECT count(*) FROM orders o WHERE o.shop_id = s.id) AS orders, (SELECT count(*) FROM customers c WHERE c.shop_id = s.id AND c.deleted_at IS NULL) AS customers FROM shops s WHERE s.id = ANY($1::uuid[])',
-        [data.map((shop) => shop.id)],
-      );
+    const counts = await this.counts(data.map((shop) => shop.id));
     return {
       data: data.map((shop) => ({
         ...shop,
@@ -36,6 +32,15 @@ export class ShopRepository {
       })),
       meta: { page, limit, total },
     };
+  }
+
+  counts(ids: string[]) {
+    return this.database.query<
+      { shop_id: string; orders: string; customers: string }[]
+    >(
+      'SELECT s.id AS shop_id, (SELECT count(*) FROM orders o WHERE o.shop_id = s.id) AS orders, (SELECT count(*) FROM customers c WHERE c.shop_id = s.id AND c.deleted_at IS NULL) AS customers FROM shops s WHERE s.id = ANY($1::uuid[])',
+      [ids],
+    );
   }
 
   findById(id: string) {

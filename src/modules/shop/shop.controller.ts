@@ -108,6 +108,15 @@ export class ShopController {
     return this.shops.publicBySlug(slug);
   }
 
+  @Get(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SuperAdmin)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Read a shop with counts (super admin)' })
+  adminDetail(@Param('id', ParseUUIDPipe) id: string) {
+    return this.shops.adminDetail(id);
+  }
+
   @Post(':id/status')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.SuperAdmin)

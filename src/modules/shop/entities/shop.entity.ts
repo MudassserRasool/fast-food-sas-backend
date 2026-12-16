@@ -30,6 +30,8 @@ export class Shop {
   logoPath!: string | null;
   @Column({ name: 'accent_color', type: 'text', nullable: true })
   accentColor!: string | null;
+  @Column({ name: 'store_theme', type: 'text', default: 'restaurant' })
+  storeTheme!: 'restaurant' | 'grocery' | 'electronics';
   @Column({ name: 'status', type: 'text', nullable: false })
   status!: ShopStatus;
   @Column({ name: 'suspension_reason', type: 'text', nullable: true })

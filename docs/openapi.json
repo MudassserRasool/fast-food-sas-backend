@@ -396,6 +396,33 @@
         "tags": [
           "Shops"
         ]
+      },
+      "get": {
+        "operationId": "ShopController_adminDetail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read a shop with counts (super admin)",
+        "tags": [
+          "Shops"
+        ]
       }
     },
     "/api/v1/shops/public/domain": {
@@ -2726,6 +2753,14 @@
           "accentColor": {
             "type": "string"
           },
+          "storeTheme": {
+            "type": "string",
+            "enum": [
+              "restaurant",
+              "grocery",
+              "electronics"
+            ]
+          },
           "address": {
             "type": "string"
           },
@@ -2795,6 +2830,14 @@
           },
           "accentColor": {
             "type": "string"
+          },
+          "storeTheme": {
+            "type": "string",
+            "enum": [
+              "restaurant",
+              "grocery",
+              "electronics"
+            ]
           },
           "address": {
             "type": "string"

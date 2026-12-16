@@ -60,6 +60,7 @@ A failed tone database insert removes its newly written file. Tone deletion chan
 
 | Frontend operation                       | Endpoint                                          | Access                  |
 | ---------------------------------------- | ------------------------------------------------- | ----------------------- |
+| Shop detail with counts | GET /api/v1/shops/:id | Super admin |
 | listShops                                | GET /api/v1/shops?page=1&limit=20&status=approved | Super admin             |
 | getShopBySlug                            | GET /api/v1/shops/public/:slug                    | Public                  |
 | getShop, own settings                    | GET /api/v1/shops/me                              | Shopkeeper              |
@@ -73,7 +74,7 @@ A failed tone database insert removes its newly written file. Tone deletion chan
 | deleteTone                               | DELETE /api/v1/tones/:id?replacementId=uuid       | Super admin             |
 | Tone playback                            | GET /api/v1/tones/:id/audio                       | Public                  |
 
-Status changes accept action (approve, suspend or reactivate) and reason for suspension. Suspension revokes existing shopkeeper sessions in the same transaction as the shop change and audit entry. A connected domain can be assigned only after a hostname is set. Shopkeeper profile updates omit admin-controlled domain, OTP and suspension fields.
+Status changes accept action (approve, suspend or reactivate) and reason for suspension. Suspension revokes existing shopkeeper sessions in the same transaction as the shop change and audit entry. A connected domain can be assigned only after a hostname is set. Shopkeeper profile updates omit admin-controlled domain, OTP and suspension fields. Set `storeTheme` to `restaurant`, `grocery`, or `electronics`. The public storefront response includes the selected theme when the menu is visible.
 
 List results contain data and pagination metadata within the JSON result. Tone uploads allow WAV or MP3 with matching MIME and signature, up to 5 MB.
 
