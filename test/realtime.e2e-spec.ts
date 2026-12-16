@@ -178,6 +178,91 @@ describe('Realtime events HTTP/socket integration', () => {
     expect(otpEvent).not.toHaveProperty('phone');
   });
 
+  it('allows only the owning customer to watch an order and resubscribe after reconnecting', async () => {
+    const server = app.getHttpServer() as Server;
+    const login = async (phone: string) => {
+      const issued = await request(server)
+        .post('/api/v1/public/shops/realtime-one/otp/request')
+        .send({ phone })
+        .expect(201);
+      const id = issued.body.data.requestId as string;
+      const revealed = await request(server)
+        .get(`/api/v1/shop/otp-requests/${id}/reveal`)
+        .set('Authorization', `Bearer ${shopToken}`)
+        .expect(200);
+      const verified = await request(server)
+        .post('/api/v1/public/shops/realtime-one/otp/verify')
+        .send({ phone, code: revealed.body.data.code as string })
+        .expect(201);
+      return verified.body.data.accessToken as string;
+    };
+    const customerToken = await login('03001234581');
+    const unrelatedToken = await login('03001234582');
+    const created = await request(server)
+      .post('/api/v1/public/shops/realtime-one/orders')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .set('Idempotency-Key', 'realtime-customer-order-0001')
+      .send({ items: [{ productId, quantity: 1 }], paymentMethod: 'cod' })
+      .expect(201);
+    const orderId = created.body.data.orderId as string;
+    const first = connect(baseUrl, { token: customerToken });
+    const unrelated = connect(baseUrl, { token: unrelatedToken });
+    let reconnected: Socket | undefined;
+    try {
+      await Promise.all([first.connected, unrelated.connected]);
+      await expect(
+        first.socket.timeout(3000).emitWithAck('order.watch', { orderId }),
+      ).resolves.toEqual({ joined: true });
+      await expect(
+        unrelated.socket.timeout(3000).emitWithAck('order.watch', { orderId }),
+      ).resolves.toEqual({ joined: false });
+      await request(server)
+        .get(`/api/v1/public/orders/${orderId}/status`)
+        .set('Authorization', `Bearer ${unrelatedToken}`)
+        .expect(404);
+
+      first.socket.disconnect();
+      await request(server)
+        .patch(`/api/v1/orders/${orderId}/status`)
+        .set('Authorization', `Bearer ${shopToken}`)
+        .send({ status: 'in_progress' })
+        .expect(200);
+
+      const restored = connect(baseUrl, { token: customerToken });
+      reconnected = restored.socket;
+      await restored.connected;
+      await expect(
+        reconnected.timeout(3000).emitWithAck('order.watch', { orderId }),
+      ).resolves.toEqual({ joined: true });
+      const current = await request(server)
+        .get(`/api/v1/public/orders/${orderId}/status`)
+        .set('Authorization', `Bearer ${customerToken}`)
+        .expect(200);
+      expect(current.body.data).toMatchObject({
+        id: orderId,
+        status: 'in_progress',
+      });
+
+      const update = nextEvent<{ orderId: string; status: string }>(
+        reconnected,
+        'order.updated',
+      );
+      const unrelatedUpdate = jest.fn();
+      unrelated.socket.on('order.updated', unrelatedUpdate);
+      await request(server)
+        .patch(`/api/v1/orders/${orderId}/status`)
+        .set('Authorization', `Bearer ${shopToken}`)
+        .send({ status: 'done' })
+        .expect(200);
+      await expect(update).resolves.toMatchObject({ orderId, status: 'done' });
+      expect(unrelatedUpdate).not.toHaveBeenCalled();
+    } finally {
+      first.socket.disconnect();
+      unrelated.socket.disconnect();
+      reconnected?.disconnect();
+    }
+  });
+
   it('disconnects the shopkeeper socket after logout and verifies state through HTTP again', async () => {
     const disconnected = nextEvent<string>(shopSocket, 'disconnect');
     await request(app.getHttpServer() as Server)
