@@ -8,6 +8,7 @@
     "scripts"
   ],
   "compilerOptions": {
-    "rootDir": "./src"
+    "rootDir": "./src",
+    "incremental": false
   }
 }
