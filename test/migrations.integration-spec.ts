@@ -11,7 +11,7 @@ describe('Database migrations', () => {
     await resetTestDatabase(database);
     const runner = database.createQueryRunner();
     try {
-      await database.runMigrations();
+      const applied = await database.runMigrations();
       expect(await runner.hasTable('foundation')).toBe(true);
       const indexes = (await runner.query(
         `SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'orders'`,
@@ -19,6 +19,9 @@ describe('Database migrations', () => {
       expect(indexes.map(({ indexname }) => indexname)).toEqual(
         expect.arrayContaining(['orders_shop_created', 'orders_created']),
       );
+      expect(await runner.hasColumn('shops', 'store_theme')).toBe(true);
+      await database.undoLastMigration();
+      expect(await runner.hasColumn('shops', 'store_theme')).toBe(false);
       await database.undoLastMigration();
       const indexesAfterRollback = (await runner.query(
         `SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'orders'`,
@@ -30,13 +33,14 @@ describe('Database migrations', () => {
       expect(rolledBackIndexNames).not.toContain('orders_created');
       await database.runMigrations();
       expect(await runner.hasTable('orders')).toBe(true);
+      expect(await runner.hasColumn('shops', 'store_theme')).toBe(true);
       const indexesAfterReapply = (await runner.query(
         `SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'orders'`,
       )) as { indexname: string }[];
       expect(indexesAfterReapply.map(({ indexname }) => indexname)).toEqual(
         expect.arrayContaining(['orders_shop_created', 'orders_created']),
       );
-      for (let migration = 0; migration < 7; migration += 1) {
+      for (let migration = 0; migration < applied.length; migration += 1) {
         await database.undoLastMigration();
       }
       expect(await runner.hasTable('foundation')).toBe(false);
