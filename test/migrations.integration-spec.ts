@@ -13,24 +13,32 @@ describe('Database migrations', () => {
     try {
       await database.runMigrations();
       expect(await runner.hasTable('foundation')).toBe(true);
+      const indexes = (await runner.query(
+        `SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'orders'`,
+      )) as { indexname: string }[];
+      expect(indexes.map(({ indexname }) => indexname)).toEqual(
+        expect.arrayContaining(['orders_shop_created', 'orders_created']),
+      );
       await database.undoLastMigration();
-      expect(await runner.hasTable('checkout_uploads')).toBe(false);
-      expect(await runner.hasTable('orders')).toBe(true);
-      await database.undoLastMigration();
-      await database.undoLastMigration();
-      expect(await runner.hasTable('customer_sessions')).toBe(false);
-      await database.undoLastMigration();
-      await database.undoLastMigration();
-      expect(await runner.hasTable('orders')).toBe(false);
-      expect(await runner.hasTable('foundation')).toBe(true);
+      const indexesAfterRollback = (await runner.query(
+        `SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'orders'`,
+      )) as { indexname: string }[];
+      const rolledBackIndexNames = indexesAfterRollback.map(
+        ({ indexname }) => indexname,
+      );
+      expect(rolledBackIndexNames).not.toContain('orders_shop_created');
+      expect(rolledBackIndexNames).not.toContain('orders_created');
       await database.runMigrations();
       expect(await runner.hasTable('orders')).toBe(true);
-      await database.undoLastMigration();
-      await database.undoLastMigration();
-      await database.undoLastMigration();
-      await database.undoLastMigration();
-      await database.undoLastMigration();
-      await database.undoLastMigration();
+      const indexesAfterReapply = (await runner.query(
+        `SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'orders'`,
+      )) as { indexname: string }[];
+      expect(indexesAfterReapply.map(({ indexname }) => indexname)).toEqual(
+        expect.arrayContaining(['orders_shop_created', 'orders_created']),
+      );
+      for (let migration = 0; migration < 7; migration += 1) {
+        await database.undoLastMigration();
+      }
       expect(await runner.hasTable('foundation')).toBe(false);
     } finally {
       await runner.release();

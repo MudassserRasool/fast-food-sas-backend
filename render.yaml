@@ -1,0 +1,49 @@
+databases:
+  - name: food-saas-db
+    databaseName: food_saas
+    user: food_saas
+    plan: 0.1c-256mb
+    region: singapore
+    postgresMajorVersion: '16'
+
+services:
+  - type: web
+    name: food-saas-api
+    runtime: docker
+    plan: 0.5c-512mb
+    region: singapore
+    healthCheckPath: /api/v1/health
+    preDeployCommand: node ./node_modules/typeorm/cli.js migration:run -d dist/core/database/data-source.js
+    autoDeployTrigger: checksPass
+    disk:
+      name: food-saas-storage
+      mountPath: /data/storage
+      sizeGB: 10
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: '10000'
+      - key: STORAGE_PATH
+        value: /data/storage
+      - key: DATABASE_URL
+        fromDatabase:
+          name: food-saas-db
+          property: connectionString
+      - key: PUBLIC_API_URL
+        fromService:
+          type: web
+          name: food-saas-api
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: OTP_ENCRYPTION_KEY
+        sync: false
+      - key: IDEMPOTENCY_ENCRYPTION_KEY
+        sync: false
+      - key: FILE_SHARE_SECRET
+        generateValue: true
+      - key: ENABLE_SCHEDULED_STOCK_RESET
+        value: 'false'

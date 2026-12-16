@@ -1,0 +1,72 @@
+x-api-environment: &api-environment
+  NODE_ENV: production
+  PORT: 3001
+  DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL for the postgres service}
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+  OTP_ENCRYPTION_KEY: ${OTP_ENCRYPTION_KEY:?Set OTP_ENCRYPTION_KEY}
+  IDEMPOTENCY_ENCRYPTION_KEY: ${IDEMPOTENCY_ENCRYPTION_KEY:?Set IDEMPOTENCY_ENCRYPTION_KEY}
+  FILE_SHARE_SECRET: ${FILE_SHARE_SECRET:?Set FILE_SHARE_SECRET}
+  PUBLIC_API_URL: ${PUBLIC_API_URL:?Set PUBLIC_API_URL}
+  CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?Set CORS_ALLOWED_ORIGINS}
+  ENABLE_SCHEDULED_STOCK_RESET: ${ENABLE_SCHEDULED_STOCK_RESET:-false}
+  STORAGE_PATH: /data/storage
+  TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+  TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+  TWILIO_VERIFY_SERVICE_SID: ${TWILIO_VERIFY_SERVICE_SID:-}
+  SMTP_URL: ${SMTP_URL:-}
+  MAIL_FROM: ${MAIL_FROM:-}
+  PASSWORD_RESET_URL: ${PASSWORD_RESET_URL:-}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - food-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    image: food-saas-api:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: *api-environment
+    ports:
+      - '${PORT:-3001}:3001'
+    volumes:
+      - food-storage:/data/storage
+
+  migrate:
+    image: food-saas-api:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles: ['ops']
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: *api-environment
+    command:
+      [
+        'node',
+        './node_modules/typeorm/cli.js',
+        'migration:run',
+        '-d',
+        'dist/core/database/data-source.js',
+      ]
+
+volumes:
+  food-postgres:
+  food-storage:

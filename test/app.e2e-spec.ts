@@ -30,12 +30,32 @@ describe('Foundation HTTP', () => {
       });
   });
 
+  it('reports liveness independently and includes security headers', async () => {
+    const response = await request(app.getHttpServer() as Server)
+      .get('/api/v1/health/live')
+      .expect(200);
+    expect((response.body as { data: { status: string } }).data).toEqual({
+      status: 'ok',
+    });
+    expect(response.headers['x-content-type-options']).toBe('nosniff');
+    expect(response.headers['x-frame-options']).toBeDefined();
+    expect(response.headers['x-request-id']).toBeDefined();
+  });
+
   it('exposes OpenAPI as unwrapped JSON', async () => {
     await request(app.getHttpServer() as Server)
       .get('/api/docs-json')
       .expect(200)
       .expect((res) => {
         expect(res.body).toHaveProperty('paths./api/v1/health');
+        expect(res.body).toHaveProperty('paths./api/v1/health/live');
+        expect(res.body).toHaveProperty('components.securitySchemes.bearer');
+        const contract = res.body as {
+          paths: Record<string, { post?: { security?: unknown } }>;
+        };
+        expect(contract.paths['/api/v1/products'].post?.security).toEqual([
+          { bearer: [] },
+        ]);
       });
   });
 

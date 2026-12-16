@@ -73,6 +73,32 @@ describe('Shop state HTTP', () => {
       .expect(200);
   });
 
+  it('allows a connected custom shop origin even while the shop is suspended', async () => {
+    await database.query(
+      "UPDATE shops SET status='suspended',domain_status='connected' WHERE id=$1",
+      [id],
+    );
+    await request(app.getHttpServer() as Server)
+      .get('/api/v1/health/live')
+      .set('Origin', 'https://shop.fixture.invalid')
+      .expect(200)
+      .expect('Access-Control-Allow-Origin', 'https://shop.fixture.invalid');
+    await request(app.getHttpServer() as Server)
+      .options('/api/v1/shop/customers')
+      .set('Origin', 'https://shop.fixture.invalid')
+      .set('Access-Control-Request-Method', 'GET')
+      .set('Access-Control-Request-Headers', 'authorization')
+      .expect(204)
+      .expect('Access-Control-Allow-Origin', 'https://shop.fixture.invalid');
+    await request(app.getHttpServer() as Server)
+      .get('/api/v1/health/live')
+      .set('Origin', 'https://not-connected.fixture.invalid')
+      .expect(200)
+      .expect((response) => {
+        expect(response.headers['access-control-allow-origin']).toBeUndefined();
+      });
+  });
+
   it('rejects a hostname that is not connected', async () => {
     await database.query(
       "UPDATE shops SET domain_status = 'pending' WHERE id = $1",

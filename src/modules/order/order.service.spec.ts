@@ -11,7 +11,7 @@ import { CustomerService } from '../customer/customer.service';
 import { ShareLinkService } from '../../core/storage/share-link.service';
 import { StorageService } from '../../core/storage/storage.service';
 import { OrderRepository } from './order.repository';
-import { OrderService } from './order.service';
+import { OrderService, resolvePublicApiUrl } from './order.service';
 import { OrderStatus, PaymentMethod, PaymentStatus } from './order.constants';
 import type { TransactionContext } from '../../core/database/transaction-context';
 
@@ -23,6 +23,19 @@ describe('OrderService', () => {
   let savedResult: string | null;
   const shopId = '10000000-0000-4000-8000-000000000001';
   const productId = '20000000-0000-4000-8000-000000000001';
+
+  it('uses the Render service URL as the public API base when configured', () => {
+    expect(
+      resolvePublicApiUrl(undefined, 'https://food-saas-api.onrender.com'),
+    ).toBe('https://food-saas-api.onrender.com/api/v1');
+  });
+
+  it('keeps an explicitly configured API path and the local fallback', () => {
+    expect(
+      resolvePublicApiUrl('https://api.example.com/api/v1/', undefined),
+    ).toBe('https://api.example.com/api/v1');
+    expect(resolvePublicApiUrl()).toBe('http://localhost:3001/api/v1');
+  });
 
   beforeEach(() => {
     savedResult = null;

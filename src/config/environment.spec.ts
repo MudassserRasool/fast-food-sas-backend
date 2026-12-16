@@ -56,4 +56,26 @@ describe('environment validation', () => {
       }),
     ).toThrow('IDEMPOTENCY_ENCRYPTION_KEY is required');
   });
+
+  it('validates explicit CORS origins and the opt-in stock reset flag', () => {
+    expect(
+      validateApplicationEnvironment({
+        ...validEnvironment,
+        CORS_ALLOWED_ORIGINS: 'https://app.example.com,http://localhost:3000',
+        ENABLE_SCHEDULED_STOCK_RESET: 'false',
+      }).CORS_ALLOWED_ORIGINS,
+    ).toBe('https://app.example.com,http://localhost:3000');
+    expect(() =>
+      validateApplicationEnvironment({
+        ...validEnvironment,
+        CORS_ALLOWED_ORIGINS: 'https://app.example.com/path',
+      }),
+    ).toThrow('exact secure origins');
+    expect(() =>
+      validateApplicationEnvironment({
+        ...validEnvironment,
+        ENABLE_SCHEDULED_STOCK_RESET: 'yes',
+      }),
+    ).toThrow('must be true or false');
+  });
 });

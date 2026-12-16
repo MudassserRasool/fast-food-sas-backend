@@ -170,6 +170,32 @@ describe('Orders HTTP', () => {
     ]);
   });
 
+  it('handles a concurrent checkout burst with independent idempotency keys', async () => {
+    const startedAt = Date.now();
+    const results = await Promise.all(
+      Array.from({ length: 8 }, (_, index) =>
+        request(app.getHttpServer() as Server)
+          .post('/api/v1/public/shops/orders-one/orders')
+          .set(
+            'Idempotency-Key',
+            `orders-load-${String(index).padStart(4, '0')}`,
+          )
+          .send({
+            items: [{ productId: firstProduct, quantity: 1 }],
+            paymentMethod: 'cod',
+            phone: `0300123458${index}`,
+            name: `Load Customer ${index}`,
+          })
+          .expect(201),
+      ),
+    );
+    const orderIds = results.map(
+      (result) => (result.body.data as { orderId: string }).orderId,
+    );
+    expect(new Set(orderIds).size).toBe(8);
+    expect(Date.now() - startedAt).toBeLessThan(30_000);
+  });
+
   it('generates, regenerates, reissues, and revokes a real revision-matched PDF receipt', async () => {
     const order = await request(app.getHttpServer() as Server)
       .post('/api/v1/public/shops/orders-one/orders')

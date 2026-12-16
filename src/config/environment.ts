@@ -43,5 +43,36 @@ export function validateApplicationEnvironment(env: Record<string, unknown>) {
   if (typeof env.IDEMPOTENCY_ENCRYPTION_KEY !== 'string') {
     throw new Error('IDEMPOTENCY_ENCRYPTION_KEY is required');
   }
+  if (
+    env.CORS_ALLOWED_ORIGINS !== undefined &&
+    typeof env.CORS_ALLOWED_ORIGINS !== 'string'
+  ) {
+    throw new Error(
+      'CORS_ALLOWED_ORIGINS must be a comma-separated origin list',
+    );
+  }
+  const corsOrigins = String(env.CORS_ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  for (const origin of corsOrigins) {
+    const parsed = URL.parse(origin);
+    if (
+      !parsed ||
+      !['https:', 'http:'].includes(parsed.protocol) ||
+      parsed.origin !== origin ||
+      (parsed.protocol === 'http:' &&
+        !['localhost', '127.0.0.1'].includes(parsed.hostname))
+    ) {
+      throw new Error('CORS_ALLOWED_ORIGINS must contain exact secure origins');
+    }
+  }
+  if (
+    env.ENABLE_SCHEDULED_STOCK_RESET !== undefined &&
+    (typeof env.ENABLE_SCHEDULED_STOCK_RESET !== 'string' ||
+      !['true', 'false'].includes(env.ENABLE_SCHEDULED_STOCK_RESET))
+  ) {
+    throw new Error('ENABLE_SCHEDULED_STOCK_RESET must be true or false');
+  }
   return validated;
 }

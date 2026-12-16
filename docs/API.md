@@ -1,16 +1,36 @@
 # FoodSaaS API
 
-| Endpoint           | Access | Result                                                |
-| ------------------ | ------ | ----------------------------------------------------- |
-| GET /api/v1/health | Public | 200 with `{"success":true,"data":{"status":"ready"}}` |
-| GET /api/docs      | Public | Swagger UI                                            |
-| GET /api/docs-json | Public | OpenAPI JSON                                          |
+| Endpoint                | Access | Result                                                                             |
+| ----------------------- | ------ | ---------------------------------------------------------------------------------- |
+| GET /api/v1/health      | Public | 200 with `{"success":true,"data":{"status":"ready"}}` when PostgreSQL is reachable |
+| GET /api/v1/health/live | Public | 200 process liveness check, independent of PostgreSQL                              |
+| GET /api/docs           | Public | Swagger UI                                                                         |
+| GET /api/docs-json      | Public | OpenAPI JSON                                                                       |
 
 When the database check fails, health returns 503 with `success: false`, `data: null` and an `error` containing `code: SERVICE_UNAVAILABLE`, a message and `requestId`. HTTP responses carry the same request ID in `X-Request-Id`.
 
-Frontend service mappings will be added as business endpoints land.
+## Frontend service map and current integration status
 
-Phase 1 defines the core tables and tenant composite keys in `schema.md`. Business endpoints remain scheduled for their respective feature phases. Prices and totals use integer PKR minor units. Each order preserves account ownership separately from the customer phone and name snapshots.
+The separate `frontend/` repository currently runs demo adapters in `src/services/*.ts`, backed by `services/db.ts`, local storage, and artificial latency. It does not make HTTP calls to this backend yet. The comments in those adapters are intended routes and several are stale; the mapping below names the backend equivalents and contract gaps.
+
+| Frontend service       | Backend equivalent                                                                                                                                                       | Integration notes / gaps                                                                                                                                                                             |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auth.service.ts`      | `POST /auth/login`, `POST /auth/refresh`, `POST /public/shops/:slug/otp/request`, `POST /public/shops/:slug/otp/verify`, `POST /auth/logout`                             | Adapter is demo-only; backend login uses one role-aware contract, OTP returns a customer session, and manual OTP reveal is shopkeeper-only. Session handling must use backend access/refresh tokens. |
+| `customers.service.ts` | `GET /shop/customers`, `GET /blocked-numbers`, `POST /blocked-numbers`, `DELETE /blocked-numbers/:phone`                                                                 | No public block-check endpoint exists. Blocking is checked during OTP and checkout; blocked status should be reflected from those errors. Adapter paths and return shapes are stale.                 |
+| `products.service.ts`  | `/products`, `/menu/:slug`, `/menu/:slug/products/:productId/images/:imageId`, `/product-import`                                                                         | Adapter uses local fixtures and major-unit prices. Backend writes require `priceMinor`; image upload and CSV/ZIP import use multipart workflows.                                                     |
+| `orders.service.ts`    | `/public/shops/:slug/orders`, `/public/orders/:id/status`, `/orders`, `/orders/:id`, `/orders/:id/status`, `/orders/:id/payment`, `/customers/me/orders`, receipt routes | Adapter is mock-only. Checkout supports guest or customer credentials and optional idempotency; status/payment enums and transitions are documented below.                                           |
+| `shops.service.ts`     | `/shops`, `/shops/me`, `/shops/:id/status`, `/public/shops/:slug`, `/public/domain`                                                                                      | Shop status and effective suspension mode are server controlled. Dashboard paths are `/admin/stats/dashboard` and `/shop/stats/dashboard`.                                                           |
+| `settings.service.ts`  | `/platform-settings`, `/tones`, `/otp`                                                                                                                                   | Platform settings and tone APIs are present. Demo-only `sendTestOtp` and tone usage behavior have no corresponding backend operation.                                                                |
+
+Replace demo storage and local mutations with an HTTP client, attach bearer credentials for panel/customer calls, and convert displayed rupees to integer PKR minor units before writes. OpenAPI is exported to `docs/openapi.json`; `pnpm openapi:validate` checks its structure and local references.
+
+## Hardening defaults
+
+The API applies Helmet security headers and a global ceiling of 60 requests per IP per minute. CORS accepts exact origins in `CORS_ALLOWED_ORIGINS` plus HTTPS origins whose normalized host is a connected, non-deleted shop domain. The dynamic decision is cached for 30 seconds. Upload handlers enforce the per-operation limits documented with each endpoint. `/api/v1/health/live` is a process liveness probe and does not require a database connection; `/api/v1/health` is the database readiness check. Scheduled abandoned-upload cleanup runs hourly; OTP cleanup is scheduled by the OTP module. The optional daily out-of-stock reset is disabled unless `ENABLE_SCHEDULED_STOCK_RESET=true`.
+
+The core tables and tenant composite keys are defined in `schema.md`. Prices and totals use integer PKR minor units. Each order preserves account ownership separately from the customer phone and name snapshots.
+
+The Render deployment derives `PUBLIC_API_URL` from Render's generated service URL and appends `/api/v1` when constructing payment-proof links. Set `CORS_ALLOWED_ORIGINS` to the exact HTTPS origins serving the frontend; connected shop domains are allowed dynamically.
 
 ## Panel authentication
 
@@ -107,19 +127,19 @@ OTP limits are five requests per shop and phone per hour, twenty per IP per hour
 
 ## Orders and checkout
 
-| Operation | Endpoint | Access |
-| --- | --- | --- |
-| Upload online payment proof | `POST /api/v1/public/shops/:slug/payment-proofs` multipart (`file`, `phone`) | Guest or optional customer bearer |
-| Create order | `POST /api/v1/public/shops/:slug/orders` | Guest or optional customer bearer; requires `Idempotency-Key` |
-| Read guest order status | `GET /api/v1/public/orders/:id/status` with `X-Guest-Order-Token` | Guest credential |
-| Attach replacement proof | `POST /api/v1/public/orders/:id/payment-proofs` with `uploadId` and guest token header, or customer bearer | Order owner |
-| Read signed payment proof | `GET /api/v1/public/payment-proofs/:token` | Time-limited file token |
-| List and read orders | `GET /api/v1/orders`, `GET /api/v1/orders/:id` | Own shopkeeper |
-| Change order status | `PATCH /api/v1/orders/:id/status` | Own shopkeeper |
-| Change payment status | `PATCH /api/v1/orders/:id/payment` | Own shopkeeper |
-| Override/reset estimate | `PATCH /api/v1/orders/:id/estimate`, `POST /api/v1/orders/:id/estimate/reset` | Own shopkeeper |
-| Revoke guest access | `POST /api/v1/orders/:id/guest-access/revoke` | Own shopkeeper |
-| Customer history | `GET /api/v1/customers/me/orders?page=1&limit=20` | Customer bearer; account-owned orders only |
+| Operation                   | Endpoint                                                                                                   | Access                                                        |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Upload online payment proof | `POST /api/v1/public/shops/:slug/payment-proofs` multipart (`file`, `phone`)                               | Guest or optional customer bearer                             |
+| Create order                | `POST /api/v1/public/shops/:slug/orders`                                                                   | Guest or optional customer bearer; requires `Idempotency-Key` |
+| Read guest order status     | `GET /api/v1/public/orders/:id/status` with `X-Guest-Order-Token`                                          | Guest credential                                              |
+| Attach replacement proof    | `POST /api/v1/public/orders/:id/payment-proofs` with `uploadId` and guest token header, or customer bearer | Order owner                                                   |
+| Read signed payment proof   | `GET /api/v1/public/payment-proofs/:token`                                                                 | Time-limited file token                                       |
+| List and read orders        | `GET /api/v1/orders`, `GET /api/v1/orders/:id`                                                             | Own shopkeeper                                                |
+| Change order status         | `PATCH /api/v1/orders/:id/status`                                                                          | Own shopkeeper                                                |
+| Change payment status       | `PATCH /api/v1/orders/:id/payment`                                                                         | Own shopkeeper                                                |
+| Override/reset estimate     | `PATCH /api/v1/orders/:id/estimate`, `POST /api/v1/orders/:id/estimate/reset`                              | Own shopkeeper                                                |
+| Revoke guest access         | `POST /api/v1/orders/:id/guest-access/revoke`                                                              | Own shopkeeper                                                |
+| Customer history            | `GET /api/v1/customers/me/orders?page=1&limit=20`                                                          | Customer bearer; account-owned orders only                    |
 
 Checkout accepts only `items: [{ productId, quantity }]`, `paymentMethod` (`cod` or `online`), and optional guest `phone`, `name`, `address`, and `notes`. Product price, name, availability and prep time come from the shop's current catalog. Amounts are integer PKR minor units; the order estimate is the longest prep time among its lines. Guest retries with the same shop, key and normalized request return the same result, including the guest token. Reusing a key for a different request returns a conflict. The idempotency response is encrypted at rest using a required 32-byte `IDEMPOTENCY_ENCRYPTION_KEY`.
 
@@ -135,22 +155,26 @@ The server emits `order.created`, `order.updated`, `order.payment_updated`, `otp
 
 ## Receipts
 
-| Operation | Endpoint | Access |
-| --- | --- | --- |
-| Generate current receipt | `POST /api/v1/orders/:id/receipt` | Own shopkeeper |
-| Read receipt metadata | `GET /api/v1/orders/:id/receipt` | Own shopkeeper |
-| Regenerate latest PDF | `POST /api/v1/orders/:id/receipt/regenerate` | Own shopkeeper |
-| Reissue share link | `POST /api/v1/orders/:id/receipt/reissue` | Own shopkeeper |
-| Revoke share link | `DELETE /api/v1/orders/:id/receipt` | Own shopkeeper |
-| Open or download PDF | `GET /api/v1/public/receipts/:token` | Active receipt token |
+| Operation                | Endpoint                                     | Access               |
+| ------------------------ | -------------------------------------------- | -------------------- |
+| Generate current receipt | `POST /api/v1/orders/:id/receipt`            | Own shopkeeper       |
+| Read receipt metadata    | `GET /api/v1/orders/:id/receipt`             | Own shopkeeper       |
+| Regenerate latest PDF    | `POST /api/v1/orders/:id/receipt/regenerate` | Own shopkeeper       |
+| Reissue share link       | `POST /api/v1/orders/:id/receipt/reissue`    | Own shopkeeper       |
+| Revoke share link        | `DELETE /api/v1/orders/:id/receipt`          | Own shopkeeper       |
+| Open or download PDF     | `GET /api/v1/public/receipts/:token`         | Active receipt token |
 
 Receipts include shop details and logo when readable, order date and number, customer details, line items, totals, payment method and current payment/order status, estimate, and the order revision. PDF files are private. The database stores only a SHA-256 hash of a random share token. New links expire after 30 days. Regeneration preserves a still-valid link and expiry while rendering the latest revision; reissue rotates the link, and revoke invalidates it. The public route returns an inline PDF with no-store caching.
 
 ## Dashboard statistics
 
-| Operation | Endpoint | Access |
-| --- | --- | --- |
-| Platform dashboard | `GET /api/v1/admin/stats/dashboard?from=YYYY-MM-DD&to=YYYY-MM-DD` | Super admin |
-| Shop dashboard | `GET /api/v1/shop/stats/dashboard?from=YYYY-MM-DD&to=YYYY-MM-DD&interval=hour` or `interval=day` | Own shopkeeper |
+| Operation          | Endpoint                                                                                         | Access         |
+| ------------------ | ------------------------------------------------------------------------------------------------ | -------------- |
+| Platform dashboard | `GET /api/v1/admin/stats/dashboard?from=YYYY-MM-DD&to=YYYY-MM-DD`                                | Super admin    |
+| Shop dashboard     | `GET /api/v1/shop/stats/dashboard?from=YYYY-MM-DD&to=YYYY-MM-DD&interval=hour` or `interval=day` | Own shopkeeper |
 
 Dates are inclusive Asia/Karachi calendar days. If only one date is provided, it is used for both ends; if neither is provided, the dashboard uses today. The metric `completedOrderValueByCompletionTime` sums all completed order value, including unpaid completed orders, by `completed_at`. Rejected orders do not contribute. The platform dashboard returns shop status counts, order and active customer totals, completed value, daily order creation trends, and top shops. The shop dashboard returns today's order counts by status, date-filtered completed value, hourly or daily order creation trends, the ten newest orders, and top completed products.
+
+## Tenant isolation regression coverage
+
+The PostgreSQL-backed HTTP tenant regression seeds two shops and checks panel profile scoping, category and product listing and writes, image operations, import batch CSV/ZIP uploads, blocked numbers, customer lists, OTP session reveal and cross-shop slug denial, customer order history, shop order reads and transitions, receipt operations, and dashboard statistics. It verifies forged shop IDs are rejected, cross-shop customer checkout is denied, idempotent deletes do not mutate another shop's records, and shopkeepers cannot access platform-wide management routes. A separate suite runs eight independent guest checkouts concurrently with distinct idempotency keys and verifies unique order creation. Public slug/domain lookup, guest credentials, and customer account history are intentionally different grants and are exercised with their owning credentials. New tenant-scoped endpoints must add a corresponding wrong-shop regression case.

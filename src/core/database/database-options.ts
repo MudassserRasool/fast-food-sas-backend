@@ -26,6 +26,7 @@ import { AuditLog } from '../../modules/user/entities/audit-log.entity';
 import { validateEnvironment } from '../../config/environment';
 import { Foundation1765800000000 } from './migrations/1765800000000-foundation';
 import { CoreSchema1765800001000 } from './migrations/1765800001000-core-schema';
+import { OrderPerformanceIndexes1765800008000 } from './migrations/1765800008000-order-performance-indexes';
 
 export function databaseOptions(env: Record<string, unknown>) {
   return {
@@ -61,6 +62,7 @@ export function databaseOptions(env: Record<string, unknown>) {
       ImportBatches1765800005000,
       CustomerAuth1765800006000,
       Orders1765800007000,
+      OrderPerformanceIndexes1765800008000,
     ],
     synchronize: false,
     extra: {

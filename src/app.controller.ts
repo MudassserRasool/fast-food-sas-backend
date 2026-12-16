@@ -17,4 +17,11 @@ export class AppController {
   health() {
     return this.appService.health();
   }
+
+  @Get('live')
+  @ApiOperation({ summary: 'Check process liveness (public)' })
+  @ApiOkResponse({ description: 'Process is running' })
+  live() {
+    return { status: 'ok' };
+  }
 }

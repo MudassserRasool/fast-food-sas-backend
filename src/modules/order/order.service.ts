@@ -49,6 +49,18 @@ interface CanonicalCheckout {
   customerId: string | null;
 }
 
+export function resolvePublicApiUrl(
+  configuredApiUrl?: string,
+  renderExternalUrl?: string,
+) {
+  const base = (
+    configuredApiUrl ||
+    renderExternalUrl ||
+    'http://localhost:3001/api/v1'
+  ).replace(/\/+$/, '');
+  return base.endsWith('/api/v1') ? base : `${base}/api/v1`;
+}
+
 @Injectable()
 export class OrderService {
   private readonly apiUrl: string;
@@ -62,9 +74,10 @@ export class OrderService {
     private readonly config: ConfigService,
     private readonly realtime: RealtimeService,
   ) {
-    this.apiUrl = (
-      config.get<string>('PUBLIC_API_URL') ?? 'http://localhost:3001/api/v1'
-    ).replace(/\/$/, '');
+    this.apiUrl = resolvePublicApiUrl(
+      config.get<string>('PUBLIC_API_URL'),
+      config.get<string>('RENDER_EXTERNAL_URL'),
+    );
   }
 
   async uploadProof(

@@ -13,13 +13,38 @@ import {
 } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import type { NextFunction, Request, Response } from 'express';
+import helmet from 'helmet';
 import { map, finalize } from 'rxjs';
+import { DataSource } from 'typeorm';
 
 type RequestWithId = Request & { requestId: string };
 const logger = new Logger('HTTP');
 
+export interface ErrorTrackingHook {
+  capture(
+    exception: unknown,
+    context: { requestId: string; method: string; route: string },
+  ): void;
+}
+
+export class StructuredErrorTrackingHook implements ErrorTrackingHook {
+  capture(
+    exception: unknown,
+    context: { requestId: string; method: string; route: string },
+  ) {
+    logger.error({
+      ...context,
+      errorType: exception instanceof Error ? exception.name : 'UnknownError',
+    });
+  }
+}
+
 @Catch()
 export class HttpErrorFilter implements ExceptionFilter {
+  constructor(
+    private readonly errorTracking: ErrorTrackingHook = new StructuredErrorTrackingHook(),
+  ) {}
+
   catch(exception: unknown, host: ArgumentsHost) {
     const http = host.switchToHttp();
     const request = http.getRequest<RequestWithId>();
@@ -45,6 +70,15 @@ export class HttpErrorFilter implements ExceptionFilter {
         : status === 503
           ? 'Database is unavailable'
           : 'An internal error occurred';
+    if (status >= 500) {
+      const routePath = (request as unknown as { route?: { path?: unknown } })
+        .route?.path;
+      this.errorTracking.capture(exception, {
+        requestId: request.requestId,
+        method: request.method,
+        route: typeof routePath === 'string' ? routePath : 'unmatched',
+      });
+    }
 
     const payload =
       exception instanceof HttpException ? exception.getResponse() : null;
@@ -101,7 +135,86 @@ export const requestValidation = new ValidationPipe({
   transform: true,
 });
 
-export function configureApp(app: INestApplication) {
+export function createOpenApiDocument(app: INestApplication) {
+  return SwaggerModule.createDocument(
+    app,
+    new DocumentBuilder()
+      .setTitle('FoodSaaS')
+      .setVersion('1')
+      .addBearerAuth({ type: 'http', scheme: 'bearer', bearerFormat: 'JWT' })
+      .build(),
+  );
+}
+
+export function configureApp(
+  app: INestApplication,
+  errorTracking: ErrorTrackingHook = new StructuredErrorTrackingHook(),
+) {
+  app.use(helmet({ contentSecurityPolicy: false }));
+  const database = app.get(DataSource);
+  const configuredOrigins = new Set(
+    (process.env.CORS_ALLOWED_ORIGINS ?? '')
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+  );
+  let connectedDomainsCache:
+    { domains: Set<string>; expiresAt: number } | undefined;
+  let connectedDomainsRefresh: Promise<Set<string>> | undefined;
+  const getConnectedDomains = () => {
+    if (connectedDomainsCache && connectedDomainsCache.expiresAt > Date.now()) {
+      return Promise.resolve(connectedDomainsCache.domains);
+    }
+    if (!connectedDomainsRefresh) {
+      connectedDomainsRefresh = database
+        .query<{ custom_domain: string }[]>(
+          `SELECT custom_domain FROM shops
+           WHERE custom_domain IS NOT NULL AND domain_status='connected'
+             AND deleted_at IS NULL`,
+        )
+        .then((rows) => {
+          const domains = new Set(rows.map((row) => row.custom_domain));
+          connectedDomainsCache = {
+            domains,
+            expiresAt: Date.now() + 30_000,
+          };
+          return domains;
+        })
+        .finally(() => {
+          connectedDomainsRefresh = undefined;
+        });
+    }
+    return connectedDomainsRefresh;
+  };
+  app.enableCors({
+    credentials: true,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Authorization',
+      'Content-Type',
+      'Idempotency-Key',
+      'X-Guest-Order-Token',
+    ],
+    origin: (
+      origin: string | undefined,
+      callback: (error: Error | null, allowed?: boolean) => void,
+    ) => {
+      if (!origin) return callback(null, true);
+      if (configuredOrigins.has(origin)) return callback(null, true);
+      let hostname: string;
+      try {
+        const parsed = new URL(origin);
+        if (parsed.protocol !== 'https:' || parsed.origin !== origin)
+          return callback(null, false);
+        hostname = parsed.hostname.toLowerCase();
+      } catch {
+        return callback(null, false);
+      }
+      void getConnectedDomains()
+        .then((domains) => callback(null, domains.has(hostname)))
+        .catch(() => callback(new Error('Origin verification is unavailable')));
+    },
+  });
   app.use((request: RequestWithId, response: Response, next: NextFunction) => {
     request.requestId = randomUUID();
     response.setHeader('X-Request-Id', request.requestId);
@@ -109,15 +222,10 @@ export function configureApp(app: INestApplication) {
   });
   app.setGlobalPrefix('api/v1');
   app.useGlobalPipes(requestValidation);
-  app.useGlobalFilters(new HttpErrorFilter());
+  app.useGlobalFilters(new HttpErrorFilter(errorTracking));
   app.useGlobalInterceptors(
     new RequestLoggingInterceptor(),
     new ResponseInterceptor(),
   );
-  SwaggerModule.setup('api/docs', app, () =>
-    SwaggerModule.createDocument(
-      app,
-      new DocumentBuilder().setTitle('FoodSaaS').setVersion('1').build(),
-    ),
-  );
+  SwaggerModule.setup('api/docs', app, () => createOpenApiDocument(app));
 }

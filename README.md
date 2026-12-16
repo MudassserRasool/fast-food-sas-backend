@@ -96,3 +96,5 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 ## License
 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+
+Production image, migration, backup/restore, and operational guidance is in [docs/deployment.md](docs/deployment.md). The OpenAPI contract is committed in [docs/openapi.json](docs/openapi.json); regenerate it with `pnpm openapi:export` and verify local references with `pnpm openapi:validate`.
