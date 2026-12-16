@@ -38,6 +38,8 @@ function socket(id: string, auth: Record<string, unknown>) {
     data: {} as Record<string, unknown>,
     join: jest.fn(),
     disconnect: jest.fn(),
+    connected: true,
+    emit: jest.fn(),
   } as unknown as Socket;
 }
 

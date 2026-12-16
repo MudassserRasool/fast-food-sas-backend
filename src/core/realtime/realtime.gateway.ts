@@ -71,6 +71,7 @@ export class RealtimeGateway
   async handleConnection(client: Socket) {
     try {
       const identity = await this.authenticate(client);
+      if (!client.connected) return;
       const principalId =
         identity.kind === 'customer'
           ? identity.sessionId
@@ -93,6 +94,7 @@ export class RealtimeGateway
       } else if (identity.kind === 'panel' && identity.shopId) {
         await client.join(this.shopRoom(identity.shopId));
       }
+      client.emit('session.ready');
     } catch {
       client.disconnect(true);
     }

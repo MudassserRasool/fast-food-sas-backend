@@ -18,7 +18,7 @@ function connect(url: string, auth: Record<string, unknown>) {
     autoConnect: false,
   });
   const connected = new Promise<void>((resolve, reject) => {
-    socket.once('connect', () => resolve());
+    socket.once('session.ready', () => resolve());
     socket.once('connect_error', reject);
     setTimeout(
       () => reject(new Error('Socket connection timed out')),
