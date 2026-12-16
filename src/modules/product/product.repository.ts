@@ -12,7 +12,7 @@ import { UpdateProductDto } from './dto/update-product.dto';
 export class ProductRepository {
   constructor(private readonly database: DataSource) {}
 
-  list(shopId: string, input: ListProductsDto, publicMenu = false) {
+  async list(shopId: string, input: ListProductsDto, publicMenu = false) {
     const query = this.database
       .getRepository(Product)
       .createQueryBuilder('product')
@@ -36,12 +36,31 @@ export class ProductRepository {
       price: 'product.price_minor',
       newest: 'product.created_at',
     }[input.sort];
-    return query
+    const [products, total] = await query
       .orderBy(sort, input.sort === 'newest' ? 'DESC' : 'ASC')
       .addOrderBy('product.id', 'ASC')
       .skip((input.page - 1) * input.limit)
       .take(input.limit)
       .getManyAndCount();
+    const categoryIds = [
+      ...new Set(products.map((product) => product.categoryId)),
+    ];
+    const categories = categoryIds.length
+      ? await this.database.getRepository(Category).findBy({
+          shopId,
+          id: In(categoryIds),
+        })
+      : [];
+    const names = new Map(
+      categories.map((category) => [category.id, category.name]),
+    );
+    return [
+      products.map((product) => ({
+        ...product,
+        categoryName: names.get(product.categoryId) ?? null,
+      })),
+      total,
+    ] as const;
   }
 
   async importProduct(
