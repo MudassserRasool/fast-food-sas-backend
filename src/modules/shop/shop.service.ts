@@ -10,6 +10,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { hash } from 'bcrypt';
+import { randomBytes } from 'node:crypto';
 import { domainToASCII } from 'node:url';
 import { ShopRepository } from './shop.repository';
 import { ShopStatus } from '../../common/constants/access';
@@ -30,11 +32,17 @@ export class ShopService {
     private readonly realtime: RealtimeService,
   ) {}
 
-  create(input: CreateShopDto) {
-    return this.repository.create({
-      ...input,
-      phone: normalizePhone(input.phone),
-      whatsappNumber: normalizePhone(input.whatsappNumber),
+  async create(input: CreateShopDto) {
+    const { shopkeeperEmail, ...fields } = input;
+    const shop = {
+      ...fields,
+      phone: normalizePhone(fields.phone),
+      whatsappNumber: normalizePhone(fields.whatsappNumber),
+    };
+    if (!shopkeeperEmail) return this.repository.create(shop);
+    return this.repository.createWithShopkeeper(shop, {
+      email: shopkeeperEmail.trim().toLowerCase(),
+      passwordHash: await hash(randomBytes(32).toString('base64url'), 12),
     });
   }
 
