@@ -9,20 +9,20 @@
 
 When the database check fails, health returns 503 with `success: false`, `data: null` and an `error` containing `code: SERVICE_UNAVAILABLE`, a message and `requestId`. HTTP responses carry the same request ID in `X-Request-Id`.
 
-## Frontend service map and current integration status
+## Frontend integration
 
-The separate `frontend/` repository currently runs demo adapters in `src/services/*.ts`, backed by `services/db.ts`, local storage, and artificial latency. It does not make HTTP calls to this backend yet. The comments in those adapters are intended routes and several are stale; the mapping below names the backend equivalents and contract gaps.
+The Phase 7 integration branch in the frontend repository uses the NestJS API through `src/services/`. Set `NEXT_PUBLIC_API_URL` to the HTTPS API base ending in `/api/v1` before building the frontend. The exported contract is in `docs/openapi.json`, and `pnpm openapi:validate` checks its structure and local references.
 
-| Frontend service       | Backend equivalent                                                                                                                                                       | Integration notes / gaps                                                                                                                                                                             |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `auth.service.ts`      | `POST /auth/login`, `POST /auth/refresh`, `POST /public/shops/:slug/otp/request`, `POST /public/shops/:slug/otp/verify`, `POST /auth/logout`                             | Adapter is demo-only; backend login uses one role-aware contract, OTP returns a customer session, and manual OTP reveal is shopkeeper-only. Session handling must use backend access/refresh tokens. |
-| `customers.service.ts` | `GET /shop/customers`, `GET /blocked-numbers`, `POST /blocked-numbers`, `DELETE /blocked-numbers/:phone`                                                                 | No public block-check endpoint exists. Blocking is checked during OTP and checkout; blocked status should be reflected from those errors. Adapter paths and return shapes are stale.                 |
-| `products.service.ts`  | `/products`, `/menu/:slug`, `/menu/:slug/products/:productId/images/:imageId`, `/product-import`                                                                         | Adapter uses local fixtures and major-unit prices. Backend writes require `priceMinor`; image upload and CSV/ZIP import use multipart workflows.                                                     |
-| `orders.service.ts`    | `/public/shops/:slug/orders`, `/public/orders/:id/status`, `/orders`, `/orders/:id`, `/orders/:id/status`, `/orders/:id/payment`, `/customers/me/orders`, receipt routes | Adapter is mock-only. Checkout supports guest or customer credentials and optional idempotency; status/payment enums and transitions are documented below.                                           |
-| `shops.service.ts`     | `/shops`, `/shops/me`, `/shops/:id/status`, `/public/shops/:slug`, `/public/domain`                                                                                      | Shop status and effective suspension mode are server controlled. Dashboard paths are `/admin/stats/dashboard` and `/shop/stats/dashboard`.                                                           |
-| `settings.service.ts`  | `/platform-settings`, `/tones`, `/otp`                                                                                                                                   | Platform settings and tone APIs are present. Demo-only `sendTestOtp` and tone usage behavior have no corresponding backend operation.                                                                |
+| Frontend service | Backend routes |
+| --- | --- |
+| Panel and customer sessions | `/auth`, `/customers/me`, `/customers/logout`, `/public/shops/:slug/otp` |
+| Storefront menu and catalog management | `/shops/public/:slug`, `/shops/public/domain`, `/menu/:slug`, `/products`, `/categories`, `/product-import` |
+| Customer management and manual OTP | `/shop/customers`, `/blocked-numbers`, `/shop/otp-requests` |
+| Checkout, payment proof and receipts | `/public/shops/:slug/orders`, `/public/shops/:slug/payment-proofs`, `/public/orders/:id/status`, `/public/orders/:id/payment-proofs`, `/customers/me/orders`, `/orders/:id/receipt` |
+| Shop and platform administration | `/shops`, `/shops/me`, `/admin/stats/dashboard`, `/shop/stats/dashboard`, `/admin/settings`, `/tones` |
+| Realtime | Socket.IO namespace `/realtime` on the API origin |
 
-Replace demo storage and local mutations with an HTTP client, attach bearer credentials for panel/customer calls, and convert displayed rupees to integer PKR minor units before writes. OpenAPI is exported to `docs/openapi.json`; `pnpm openapi:validate` checks its structure and local references.
+The checkout adapter sends item IDs and quantities and includes an idempotency key. Authenticated calls attach role-specific bearer credentials, and guest tracking uses the guest-order header. The catalog and order adapters convert integer PKR minor units for display.
 
 ## Hardening defaults
 

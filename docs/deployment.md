@@ -16,6 +16,16 @@ This configuration requires paid resources: Render only provides persistent disk
 
 After the first deployment, verify both `https://<service>.onrender.com/api/v1/health/live` and `/api/v1/health`, then run the smoke steps below. Add the frontend's exact HTTPS origin to `CORS_ALLOWED_ORIGINS`. The API can also allow connected shop domains dynamically.
 
+## Integration staging and pilot
+
+Use the latest `feat/api-integration-07-realtime` branch in both repositories for the integrated candidate. Record both exact commits and deploy them to the approved staging frontend and API projects before piloting. Use a separate database, storage volume, and secret set for staging. Build the frontend with `NEXT_PUBLIC_API_URL=https://api.example.com/api/v1` using the staging API origin. Set the backend's `PUBLIC_API_URL` to that HTTPS API origin and add the exact staging frontend origin to `CORS_ALLOWED_ORIGINS`. Preserve the incoming storefront hostname at the frontend. If the API sits behind a reverse proxy, forward WebSocket upgrades at `/socket.io/`.
+
+- Verify API readiness, then sign in as an admin and shopkeeper against staging.
+- Run the order flow with two test shops. Check scoped menus and order lists, one order on checkout retry, receipt access and revocation, and that shop order notifications reach only the owning panel. Disconnect and reconnect a tracking page during a status update and confirm it catches up.
+- Verify that the pilot shop hostname resolves to its approved frontend and that HTTPS presents a trusted certificate for that hostname. Set the shop's domain status to Connected only after those checks. Visit the domain root, confirm it opens the intended shop, and verify the API returns the exact storefront origin in a CORS preflight.
+- Confirm the intended OTP delivery mode. For SMS, use the approved Twilio Verify staging credentials and test recipient. For first-time shopkeeper access, check that `PASSWORD_RESET_URL` points to the deployed frontend's `/password-reset` route and that SMTP delivers the link.
+- After staging passes, use the approved pilot shop for an end-to-end order and verify the customer and shopkeeper views on its live domain.
+
 ## Runtime requirements
 
 Run the API as the provided production image on Node 25.3.0 Alpine. It binds to the platform's `PORT`; Render supplies port 10000 for the web service. Route `/api/v1/health/live` as the container liveness probe and `/api/v1/health` as the readiness check. Keep PostgreSQL private to the API network. `STORAGE_PATH` must point to durable, writable storage mounted at `/data/storage`; the image runs as the unprivileged `node` user. Render's Blueprint keeps this disk-backed API to one instance. In other hosting environments, do not scale API replicas with local disk unless the provider mounts the same durable volume to every replica. Use a managed PostgreSQL service or a private persistent PostgreSQL volume, enable automated snapshots, and restrict database ingress to the API and operator network.
