@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import {
   IsEmail,
+  IsOptional,
   IsString,
   Matches,
   MaxLength,
@@ -38,4 +39,13 @@ export class CreateShopDto {
   @ApiProperty()
   @IsEmail()
   email!: string;
+
+  @ApiProperty({
+    required: false,
+    description: 'Create an owner account that signs in through password reset',
+  })
+  @IsOptional()
+  @IsEmail()
+  @MaxLength(254)
+  shopkeeperEmail?: string;
 }

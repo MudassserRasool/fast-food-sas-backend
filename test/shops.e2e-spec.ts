@@ -56,6 +56,47 @@ describe('Shop state HTTP', () => {
     const owner = await signIn('owner-detail@fixture.invalid');
     const admin = await signIn('admin-detail@fixture.invalid');
 
+    const input = {
+      slug: 'onboarded-shop',
+      name: 'Onboarded shop',
+      ownerName: 'Fixture owner',
+      phone: '+12025550177',
+      whatsappNumber: '+12025550178',
+      email: 'onboarding-contact@fixture.invalid',
+      shopkeeperEmail: 'New-Owner@fixture.invalid',
+    };
+    await request(server)
+      .post('/api/v1/shops')
+      .set('Authorization', `Bearer ${owner}`)
+      .send(input)
+      .expect(403);
+    const created = await request(server)
+      .post('/api/v1/shops')
+      .set('Authorization', `Bearer ${admin}`)
+      .send(input)
+      .expect(201);
+    const createdShop = (created.body as { data: { id: string } }).data;
+    expect(createdShop).not.toHaveProperty('passwordHash');
+    const accounts: { shop_id: string; role: string; status: string }[] =
+      await database.query(
+        'SELECT shop_id,role,status FROM users WHERE email=$1',
+        ['new-owner@fixture.invalid'],
+      );
+    expect(accounts).toEqual([
+      { shop_id: createdShop.id, role: 'shopkeeper', status: 'active' },
+    ]);
+
+    await request(server)
+      .post('/api/v1/shops')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ ...input, slug: 'duplicate-owner-shop' })
+      .expect(409);
+    const orphans: unknown[] = await database.query(
+      'SELECT id FROM shops WHERE slug=$1',
+      ['duplicate-owner-shop'],
+    );
+    expect(orphans).toHaveLength(0);
+
     await request(server).get(`/api/v1/shops/${id}`).expect(401);
     await request(server)
       .get(`/api/v1/shops/${id}`)

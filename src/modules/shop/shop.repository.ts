@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { ConflictException, Injectable } from '@nestjs/common';
+import { DataSource, QueryFailedError } from 'typeorm';
 import { Shop } from './entities/shop.entity';
-import { ShopStatus } from '../../common/constants/access';
+import { User } from '../user/entities/user.entity';
+import { Role, ShopStatus, UserStatus } from '../../common/constants/access';
 
 @Injectable()
 export class ShopRepository {
@@ -9,6 +10,34 @@ export class ShopRepository {
 
   create(input: Partial<Shop>) {
     return this.database.getRepository(Shop).save(input);
+  }
+
+  async createWithShopkeeper(
+    input: Partial<Shop>,
+    account: Pick<User, 'email' | 'passwordHash'>,
+  ) {
+    try {
+      return await this.database.transaction(async (manager) => {
+        const shop = await manager.getRepository(Shop).save(input);
+        await manager.getRepository(User).insert({
+          ...account,
+          role: Role.Shopkeeper,
+          status: UserStatus.Active,
+          shopId: shop.id,
+        });
+        return shop;
+      });
+    } catch (error) {
+      if (
+        error instanceof QueryFailedError &&
+        (error.driverError as { code?: string }).code === '23505'
+      ) {
+        throw new ConflictException(
+          'The shop slug or shopkeeper email is already in use',
+        );
+      }
+      throw error;
+    }
   }
 
   async update(id: string, input: Partial<Shop>) {

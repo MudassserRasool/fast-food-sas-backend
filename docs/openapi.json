@@ -2792,6 +2792,10 @@
           },
           "email": {
             "type": "string"
+          },
+          "shopkeeperEmail": {
+            "type": "string",
+            "description": "Create an owner account that signs in through password reset"
           }
         },
         "required": [
