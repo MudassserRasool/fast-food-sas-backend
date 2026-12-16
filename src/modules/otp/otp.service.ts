@@ -7,6 +7,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -48,6 +49,12 @@ export class OtpService {
       const currentShop = await this.repository.shop(shopId, context.manager);
       if (!currentShop || currentShop.status !== 'approved')
         throw this.shopUnavailable();
+      if (currentShop.otp_method === 'sms' && !currentShop.twilio_ready)
+        throw new ServiceUnavailableException({
+          code: 'SMS_OTP_UNAVAILABLE',
+          message:
+            'SMS verification is currently unavailable. Please contact the shop.',
+        });
       const counts = await this.repository.recentCounts(
         shopId,
         phone,

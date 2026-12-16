@@ -1,12 +1,14 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment */
 import { hash } from 'bcrypt';
 import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import type { Server } from 'node:http';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/config/configure-app';
+import { TwilioVerify } from '../src/integrations/twilio/twilio-verify';
 import { resetTestDatabase } from './reset-database';
 
 describe('Customer OTP HTTP', () => {
@@ -190,5 +192,81 @@ describe('Customer OTP HTTP', () => {
       .get('/api/v1/shop/customers?shopId=10000000-0000-4000-8000-000000000007')
       .set('Authorization', `Bearer ${panelToken}`)
       .expect(403);
+  });
+
+  it('uses the platform readiness switch to control new SMS requests', async () => {
+    const server = app.getHttpServer() as Server;
+    const provider = app.get(TwilioVerify);
+    const send = jest
+      .spyOn(provider, 'send')
+      .mockResolvedValue('local-verification-reference');
+    const check = jest.spyOn(provider, 'check').mockResolvedValue(true);
+    const config = app.get(ConfigService);
+    for (const key of [
+      'TWILIO_ACCOUNT_SID',
+      'TWILIO_AUTH_TOKEN',
+      'TWILIO_VERIFY_SERVICE_SID',
+    ]) {
+      config.set(key, 'test-fixture');
+    }
+    const email = 'otp-admin@fixture.invalid';
+    const password = 'local-test-password';
+    await database.query(
+      "INSERT INTO users (email,password_hash,role,status) VALUES ($1,$2,'super_admin','active')",
+      [email, await hash(password, 4)],
+    );
+    const login = await request(server)
+      .post('/api/v1/auth/login')
+      .send({ email, password })
+      .expect(201);
+    const token = login.body.data.accessToken as string;
+    const readiness = (twilioReady: boolean) =>
+      request(server)
+        .patch('/api/v1/admin/settings')
+        .auth(token, { type: 'bearer' })
+        .send({ twilioReady })
+        .expect(200);
+    const otp = '/api/v1/public/shops/otp-shop/otp';
+    const phone = '03001234588';
+    try {
+      await database.query("UPDATE shops SET otp_method='sms' WHERE id=$1", [
+        shopId,
+      ]);
+      await readiness(false);
+      const denied = await request(server)
+        .post(otp + '/request')
+        .send({ phone })
+        .expect(503);
+      expect(denied.body.error).toMatchObject({ code: 'SMS_OTP_UNAVAILABLE' });
+      expect(send).not.toHaveBeenCalled();
+
+      await readiness(true);
+      const issued = await request(server)
+        .post(otp + '/request')
+        .send({ phone })
+        .expect(201);
+      expect(issued.body.data).toMatchObject({
+        delivery: 'sms',
+        expiresIn: 300,
+      });
+      expect(issued.body.data).not.toHaveProperty('code');
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith('+923001234588');
+
+      await readiness(false);
+      const verified = await request(server)
+        .post(otp + '/verify')
+        .send({ phone, code: '123456' })
+        .expect(201);
+      expect(verified.body.data.accessToken).toEqual(expect.any(String));
+      expect(check).toHaveBeenCalledWith('+923001234588', '123456');
+    } finally {
+      await database.query("UPDATE shops SET otp_method='manual' WHERE id=$1", [
+        shopId,
+      ]);
+      await readiness(false);
+      send.mockRestore();
+      check.mockRestore();
+    }
   });
 });

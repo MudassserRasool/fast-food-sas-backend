@@ -28,23 +28,21 @@ export class OtpRepository {
   }
 
   async shop(shopId: string, manager?: EntityManager) {
-    const rows = (await (manager ?? this.database.manager).query(
-      `SELECT id, status, otp_method, notification_tone_id FROM shops WHERE id = $1 AND deleted_at IS NULL${manager ? ' FOR SHARE' : ''}`,
+    const rows = await (manager ?? this.database.manager).query<
+      {
+        id: string;
+        status: string;
+        otp_method: 'manual' | 'sms';
+        notification_tone_id: string | null;
+        twilio_ready: boolean;
+      }[]
+    >(
+      `SELECT id, status, otp_method, notification_tone_id,
+              COALESCE((SELECT twilio_ready FROM platform_settings WHERE singleton), false) AS twilio_ready
+       FROM shops WHERE id = $1 AND deleted_at IS NULL${manager ? ' FOR SHARE' : ''}`,
       [shopId],
-    )) as unknown as {
-      id: string;
-      status: string;
-      otp_method: 'manual' | 'sms';
-      notification_tone_id: string | null;
-    }[];
-    return rows[0] as
-      | {
-          id: string;
-          status: string;
-          otp_method: 'manual' | 'sms';
-          notification_tone_id: string | null;
-        }
-      | undefined;
+    );
+    return rows.at(0);
   }
 
   async shopBySlug(slug: string) {
