@@ -120,6 +120,15 @@ export class ShopController {
     return this.shops.publicBySlug(slug);
   }
 
+  @Post(':id/reload')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SuperAdmin)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Request a shop panel reload (super admin)' })
+  reload(@Param('id', ParseUUIDPipe) id: string) {
+    return this.shops.requestReload(id);
+  }
+
   @Post(':id/status')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.SuperAdmin)

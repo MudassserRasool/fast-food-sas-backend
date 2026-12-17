@@ -63,6 +63,15 @@ describe('RealtimeGateway', () => {
     gateway.server = server;
   });
 
+  it('broadcasts reload only to the selected shop room', () => {
+    gateway.requestShopReload(shopId);
+
+    expect(server.to).toHaveBeenCalledTimes(1);
+    expect(server.to).toHaveBeenCalledWith(`shop:${shopId}`);
+    expect(emitted).toHaveBeenCalledTimes(1);
+    expect(emitted).toHaveBeenCalledWith('shop.reload_requested', { shopId });
+  });
+
   it('authenticates panel sessions using the stored tenant and joins only that shop room', async () => {
     database.query.mockResolvedValueOnce([
       {

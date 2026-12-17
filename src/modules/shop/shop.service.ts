@@ -78,6 +78,12 @@ export class ShopService {
     return shop;
   }
 
+  async requestReload(id: string) {
+    const shop = await this.get(id);
+    this.realtime.requestShopReload(shop.id);
+    return { requested: true };
+  }
+
   async publicBySlug(slug: string) {
     return this.publicInfo(await this.repository.findBySlug(slug));
   }

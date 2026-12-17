@@ -148,6 +148,12 @@ export class RealtimeGateway
     this.disconnectPrincipal(`customer:${sessionId}`);
   }
 
+  requestShopReload(shopId: string) {
+    this.server
+      ?.to(this.shopRoom(shopId))
+      .emit('shop.reload_requested', { shopId });
+  }
+
   disconnectShop(shopId: string) {
     this.server?.in(this.shopRoom(shopId)).disconnectSockets(true);
   }

@@ -12,8 +12,10 @@ describe('ShopService', () => {
   let settings: jest.Mocked<PlatformSettingsService>;
   let service: ShopService;
   let shop: Shop;
+  const requestShopReload = jest.fn();
 
   beforeEach(() => {
+    requestShopReload.mockClear();
     shop = {
       id: 'shop',
       slug: 'shop',
@@ -41,7 +43,7 @@ describe('ShopService', () => {
       {
         get: jest.fn(),
       } as unknown as ToneService,
-      { publish: jest.fn(), disconnectShop: jest.fn() } as never,
+      { publish: jest.fn(), disconnectShop: jest.fn(), requestShopReload } as never,
     );
   });
 
@@ -52,6 +54,21 @@ describe('ShopService', () => {
   it('rejects an unknown shop', async () => {
     repository.findById.mockResolvedValue(null);
     await expect(service.get('missing')).rejects.toThrow();
+  });
+
+  it('requests a reload for the selected shop', async () => {
+    await expect(service.requestReload('shop')).resolves.toEqual({
+      requested: true,
+    });
+    expect(requestShopReload).toHaveBeenCalledWith('shop');
+  });
+
+  it('does not broadcast when the selected shop is missing', async () => {
+    repository.findById.mockResolvedValue(null);
+    await expect(service.requestReload('missing')).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(requestShopReload).not.toHaveBeenCalled();
   });
 
   it('returns public state without a suspension reason', async () => {

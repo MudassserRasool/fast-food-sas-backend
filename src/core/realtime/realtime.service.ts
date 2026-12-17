@@ -18,6 +18,10 @@ export class RealtimeService {
     this.gateway.disconnectCustomerSession(sessionId);
   }
 
+  requestShopReload(shopId: string) {
+    this.gateway.requestShopReload(shopId);
+  }
+
   disconnectShop(shopId: string) {
     this.gateway.disconnectShop(shopId);
   }
