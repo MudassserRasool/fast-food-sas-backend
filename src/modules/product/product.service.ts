@@ -62,7 +62,19 @@ export class ProductService {
 
   async list(shopId: string, input: ListProductsDto, publicMenu = false) {
     const [data, total] = await this.repository.list(shopId, input, publicMenu);
-    return { data, meta: { page: input.page, limit: input.limit, total } };
+    const images = await this.repository.imageList(
+      shopId,
+      data.map((product) => product.id),
+    );
+    return {
+      data: data.map((product) => ({
+        ...product,
+        images: images
+          .filter((image) => image.productId === product.id)
+          .map(({ id, position, isMain }) => ({ id, position, isMain })),
+      })),
+      meta: { page: input.page, limit: input.limit, total },
+    };
   }
 
   async publicMenu(slug: string, input: ListProductsDto) {
