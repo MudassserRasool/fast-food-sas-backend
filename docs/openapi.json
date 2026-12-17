@@ -152,6 +152,45 @@
         ]
       }
     },
+    "/api/v1/auth/admin/shops/{shopId}/password-setup": {
+      "post": {
+        "operationId": "AuthController_issueShopkeeperSetup",
+        "parameters": [
+          {
+            "name": "shopId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Generate a one-time shopkeeper password code",
+        "tags": [
+          "Panel authentication"
+        ]
+      }
+    },
     "/api/v1/auth/password-reset/request": {
       "post": {
         "operationId": "AuthController_requestReset",
@@ -360,6 +399,33 @@
       }
     },
     "/api/v1/shops/{id}": {
+      "get": {
+        "operationId": "ShopController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read shop details (super admin)",
+        "tags": [
+          "Shops"
+        ]
+      },
       "patch": {
         "operationId": "ShopController_update",
         "parameters": [
@@ -441,6 +507,86 @@
           }
         },
         "summary": "Resolve a storefront slug (public)",
+        "tags": [
+          "Shops"
+        ]
+      }
+    },
+    "/api/v1/shops/{id}/reload": {
+      "post": {
+        "operationId": "ShopController_reload",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Request a shop panel reload (super admin)",
+        "tags": [
+          "Shops"
+        ]
+      }
+    },
+    "/api/v1/shops/{id}/logo": {
+      "get": {
+        "operationId": "ShopController_logo",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Read a shop logo",
+        "tags": [
+          "Shops"
+        ]
+      },
+      "post": {
+        "operationId": "ShopController_uploadLogo",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the shop logo (super admin)",
         "tags": [
           "Shops"
         ]
@@ -2726,6 +2872,14 @@
           "accentColor": {
             "type": "string"
           },
+          "storeTheme": {
+            "type": "string",
+            "enum": [
+              "restaurant",
+              "grocery",
+              "electronics"
+            ]
+          },
           "address": {
             "type": "string"
           },
@@ -2799,6 +2953,14 @@
           },
           "accentColor": {
             "type": "string"
+          },
+          "storeTheme": {
+            "type": "string",
+            "enum": [
+              "restaurant",
+              "grocery",
+              "electronics"
+            ]
           },
           "address": {
             "type": "string"

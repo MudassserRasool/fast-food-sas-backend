@@ -1,4 +1,5 @@
 import { ShopStatus } from '../../../common/constants/access';
+import { StoreTheme } from '../../../common/constants/shop-state';
 import {
   Column,
   CreateDateColumn,
@@ -30,6 +31,8 @@ export class Shop {
   logoPath!: string | null;
   @Column({ name: 'accent_color', type: 'text', nullable: true })
   accentColor!: string | null;
+  @Column({ name: 'store_theme', type: 'text', default: StoreTheme.Restaurant })
+  storeTheme!: StoreTheme;
   @Column({ name: 'status', type: 'text', nullable: false })
   status!: ShopStatus;
   @Column({ name: 'suspension_reason', type: 'text', nullable: true })

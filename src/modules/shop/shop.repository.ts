@@ -1,4 +1,8 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { DataSource, QueryFailedError } from 'typeorm';
 import { Shop } from './entities/shop.entity';
 import { User } from '../user/entities/user.entity';
@@ -65,6 +69,19 @@ export class ShopRepository {
       })),
       meta: { page, limit, total },
     };
+  }
+
+  replaceLogo(id: string, logoPath: string) {
+    return this.database.transaction(async (manager) => {
+      const shops = manager.getRepository(Shop);
+      const shop = await shops.findOne({
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!shop) throw new NotFoundException('Shop not found');
+      await shops.update(id, { logoPath });
+      return shop.logoPath;
+    });
   }
 
   findById(id: string) {

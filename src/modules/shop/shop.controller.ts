@@ -1,9 +1,12 @@
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 import { OwnShopDto } from './dto/own-shop.dto';
 import { TenantGuard } from '../../common/guards/tenant.guard';
 import { ListShopsDto } from './dto/list-shops.dto';
 import { CreateShopDto } from './dto/create-shop.dto';
 import { UpdateShopDto } from './dto/update-shop.dto';
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -13,10 +16,14 @@ import {
   Patch,
   Query,
   Req,
+  Res,
+  UploadedFile,
+  UseInterceptors,
   UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiConsumes,
   ApiOperation,
   ApiProperty,
   ApiTags,
@@ -127,6 +134,36 @@ export class ShopController {
   @ApiOperation({ summary: 'Request a shop panel reload (super admin)' })
   reload(@Param('id', ParseUUIDPipe) id: string) {
     return this.shops.requestReload(id);
+  }
+
+  @Get(':id/logo')
+  @ApiOperation({ summary: 'Read a shop logo' })
+  async logo(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() response: Response,
+  ) {
+    const logo = await this.shops.readLogo(id);
+    response.setHeader('Cache-Control', 'no-cache');
+    response.type(logo.mime).send(logo.bytes);
+  }
+
+  @Post(':id/logo')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SuperAdmin)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+    }),
+  )
+  @ApiBearerAuth()
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Set the shop logo (super admin)' })
+  uploadLogo(
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file?: { buffer: Buffer; mimetype: string },
+  ) {
+    if (!file) throw new BadRequestException('Choose a PNG or JPEG logo');
+    return this.shops.uploadLogo(id, file.buffer, file.mimetype);
   }
 
   @Post(':id/status')

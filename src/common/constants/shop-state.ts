@@ -17,6 +17,12 @@ export enum OtpMethod {
   Manual = 'manual',
 }
 
+export enum StoreTheme {
+  Restaurant = 'restaurant',
+  Grocery = 'grocery',
+  Electronics = 'electronics',
+}
+
 export enum DomainStatus {
   NotSet = 'not_set',
   Pending = 'pending',

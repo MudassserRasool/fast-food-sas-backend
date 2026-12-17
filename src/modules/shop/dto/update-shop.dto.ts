@@ -6,11 +6,13 @@ import {
   IsString,
   IsUUID,
   MaxLength,
+  ValidateIf,
 } from 'class-validator';
 import { CreateShopDto } from './create-shop.dto';
 import {
   DomainStatus,
   OtpMethod,
+  StoreTheme,
   SuspensionMode,
 } from '../../../common/constants/shop-state';
 
@@ -21,6 +23,11 @@ export class UpdateShopDto extends PartialType(
   @IsOptional()
   @Matches(/^#[0-9a-fA-F]{6}$/)
   accentColor?: string;
+
+  @ApiProperty({ enum: StoreTheme, required: false })
+  @ValidateIf((_shop, value) => value !== undefined)
+  @IsEnum(StoreTheme)
+  storeTheme?: StoreTheme;
 
   @ApiProperty({ required: false })
   @IsOptional()

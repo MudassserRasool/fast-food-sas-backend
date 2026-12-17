@@ -1,3 +1,7 @@
+import {
+  StorageService,
+  StorageVisibility,
+} from '../../core/storage/storage.service';
 import { DomainStatus } from '../../common/constants/shop-state';
 import { ToneService } from '../tone/tone.service';
 import { CreateShopDto } from './dto/create-shop.dto';
@@ -30,6 +34,7 @@ export class ShopService {
     private readonly settings: PlatformSettingsService,
     private readonly tones: ToneService,
     private readonly realtime: RealtimeService,
+    private readonly storage: StorageService,
   ) {}
 
   async create(input: CreateShopDto, adminId: string) {
@@ -82,6 +87,55 @@ export class ShopService {
     const shop = await this.get(id);
     this.realtime.requestShopReload(shop.id);
     return { requested: true };
+  }
+
+  async uploadLogo(id: string, bytes: Buffer, mime: string) {
+    const png =
+      mime === 'image/png' &&
+      bytes
+        .subarray(0, 8)
+        .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    const jpeg =
+      mime === 'image/jpeg' &&
+      bytes[0] === 255 &&
+      bytes[1] === 216 &&
+      bytes[2] === 255;
+    if ((!png && !jpeg) || bytes.length > 5 * 1024 * 1024)
+      throw new BadRequestException('Choose a PNG or JPEG logo up to 5 MB');
+
+    await this.get(id);
+    const path = await this.storage.write({
+      ownerId: id,
+      resourceId: 'logo',
+      bytes,
+      extension: png ? 'png' : 'jpg',
+      visibility: StorageVisibility.Public,
+    });
+    let previous: string | null;
+    try {
+      previous = await this.repository.replaceLogo(id, path);
+    } catch (error) {
+      await this.storage.remove(path).catch(() => undefined);
+      throw error;
+    }
+    if (previous) await this.storage.remove(previous).catch(() => undefined);
+    return this.get(id);
+  }
+
+  async readLogo(id: string) {
+    const { logoPath } = await this.get(id);
+    if (!logoPath) throw new NotFoundException('Shop logo not found');
+    const bytes = await this.storage
+      .read(logoPath)
+      .catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT')
+          throw new NotFoundException('Shop logo not found');
+        throw error;
+      });
+    return {
+      bytes,
+      mime: logoPath.endsWith('.png') ? 'image/png' : 'image/jpeg',
+    };
   }
 
   async publicBySlug(slug: string) {
@@ -140,7 +194,10 @@ export class ShopService {
       slug: shop.slug,
       name: shop.name,
       accentColor: shop.accentColor,
-      logoUrl: shop.logoPath,
+      storeTheme: shop.storeTheme,
+      logoUrl: shop.logoPath
+        ? `shops/${shop.id}/logo?v=${encodeURIComponent(shop.logoPath.split('/').at(-1)!)}`
+        : null,
       state,
       whatsappNumber: shop.whatsappNumber,
       paymentInstructions: shop.paymentInstructions,

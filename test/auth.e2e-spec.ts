@@ -59,6 +59,40 @@ describe('Panel authentication HTTP', () => {
       .expect(200);
   });
 
+  it('persists storefront style and serves it on the public storefront', async () => {
+    const server = request(app.getHttpServer() as Server);
+    await server
+      .patch('/api/v1/shops/me')
+      .auth(accessToken, { type: 'bearer' })
+      .send({ storeTheme: 'grocery', accentColor: '#15803d' })
+      .expect(200);
+    const expectedStyle = {
+      data: { storeTheme: 'grocery', accentColor: '#15803d' },
+    };
+    await server
+      .patch('/api/v1/shops/me')
+      .auth(accessToken, { type: 'bearer' })
+      .send({ address: 'Fixture address' })
+      .expect(200)
+      .expect(({ body }) => expect(body).toMatchObject(expectedStyle));
+    await server
+      .get('/api/v1/shops/me')
+      .auth(accessToken, { type: 'bearer' })
+      .expect(200)
+      .expect(({ body }) => expect(body).toMatchObject(expectedStyle));
+    await server
+      .get('/api/v1/shops/public/auth-a')
+      .expect(200)
+      .expect(({ body }) => expect(body).toMatchObject(expectedStyle));
+    for (const storeTheme of ['unknown-theme', null]) {
+      await server
+        .patch('/api/v1/shops/me')
+        .auth(accessToken, { type: 'bearer' })
+        .send({ storeTheme })
+        .expect(400);
+    }
+  });
+
   it('rejects another shop supplied in a query', async () => {
     await request(app.getHttpServer() as Server)
       .get(

@@ -19,7 +19,19 @@ describe('Database migrations', () => {
       expect(indexes.map(({ indexname }) => indexname)).toEqual(
         expect.arrayContaining(['orders_shop_created', 'orders_created']),
       );
-      await database.undoLastMigration();
+      await database.undoLastMigration(); // Storefront theme
+      expect(await runner.hasColumn('shops', 'store_theme')).toBe(false);
+      await runner.query(
+        "INSERT INTO shops (slug, name, owner_name) VALUES ('existing-shop', 'Existing Shop', 'Owner')",
+      );
+      await database.runMigrations();
+      const themes = (await runner.query(
+        "SELECT store_theme FROM shops WHERE slug = 'existing-shop'",
+      )) as { store_theme: string }[];
+      expect(themes).toEqual([{ store_theme: 'restaurant' }]);
+      await database.undoLastMigration(); // Storefront theme
+      await database.undoLastMigration(); // Shopkeeper password setup
+      await database.undoLastMigration(); // Order performance indexes
       const indexesAfterRollback = (await runner.query(
         `SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'orders'`,
       )) as { indexname: string }[];
@@ -36,7 +48,7 @@ describe('Database migrations', () => {
       expect(indexesAfterReapply.map(({ indexname }) => indexname)).toEqual(
         expect.arrayContaining(['orders_shop_created', 'orders_created']),
       );
-      for (let migration = 0; migration < 7; migration += 1) {
+      for (const _migration of database.migrations) {
         await database.undoLastMigration();
       }
       expect(await runner.hasTable('foundation')).toBe(false);

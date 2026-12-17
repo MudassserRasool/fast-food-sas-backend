@@ -1,5 +1,6 @@
 import { ShopController } from './shop.controller';
 import { ShopService } from './shop.service';
+import { ROLES_KEY } from '../../common/decorators/roles.decorator';
 import { Role } from '../../common/constants/access';
 
 describe('ShopController', () => {
@@ -20,6 +21,12 @@ describe('ShopController', () => {
   it('resolves the requested storefront domain', async () => {
     await controller.publicDomain('shop.example.com');
     expect(publicByDomain).toHaveBeenCalledWith('shop.example.com');
+  });
+
+  it('restricts shop reload to super admins', () => {
+    expect(
+      Reflect.getMetadata(ROLES_KEY, ShopController.prototype.reload),
+    ).toEqual([Role.SuperAdmin]);
   });
 
   it('passes the authenticated actor to a status change', async () => {

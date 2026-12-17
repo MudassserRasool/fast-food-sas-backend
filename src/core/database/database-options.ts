@@ -29,6 +29,7 @@ import { CoreSchema1765800001000 } from './migrations/1765800001000-core-schema'
 import { OrderPerformanceIndexes1765800008000 } from './migrations/1765800008000-order-performance-indexes';
 
 import { ShopkeeperPasswordSetup1765800009000 } from './migrations/1765800009000-shopkeeper-password-setup';
+import { StorefrontTheme1765800010000 } from './migrations/1765800010000-storefront-theme';
 
 export function databaseOptions(env: Record<string, unknown>) {
   return {
@@ -66,6 +67,7 @@ export function databaseOptions(env: Record<string, unknown>) {
       Orders1765800007000,
       OrderPerformanceIndexes1765800008000,
       ShopkeeperPasswordSetup1765800009000,
+      StorefrontTheme1765800010000,
     ],
     synchronize: false,
     extra: {

@@ -1,3 +1,7 @@
+import {
+  StorageService,
+  StorageVisibility,
+} from '../../core/storage/storage.service';
 import { DomainStatus } from '../../common/constants/shop-state';
 import { ToneService } from '../tone/tone.service';
 import { ShopService } from './shop.service';
@@ -12,6 +16,7 @@ describe('ShopService', () => {
   let settings: jest.Mocked<PlatformSettingsService>;
   let service: ShopService;
   let shop: Shop;
+  let storage: jest.Mocked<StorageService>;
   const requestShopReload = jest.fn();
 
   beforeEach(() => {
@@ -28,6 +33,7 @@ describe('ShopService', () => {
       findBySlug: jest.fn().mockResolvedValue(shop),
       findByDomain: jest.fn().mockResolvedValue(shop),
       changeStatus: jest.fn().mockResolvedValue(true),
+      replaceLogo: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
       list: jest.fn(),
@@ -37,14 +43,59 @@ describe('ShopService', () => {
         .fn()
         .mockResolvedValue({ defaultSuspensionMode: SuspensionMode.Offline }),
     } as unknown as jest.Mocked<PlatformSettingsService>;
+    storage = {
+      write: jest.fn().mockResolvedValue('public/shop/logo/new.png'),
+      read: jest.fn(),
+      remove: jest.fn().mockResolvedValue(undefined),
+    };
     service = new ShopService(
       repository,
       settings,
       {
         get: jest.fn(),
       } as unknown as ToneService,
-      { publish: jest.fn(), disconnectShop: jest.fn(), requestShopReload } as never,
+      {
+        publish: jest.fn(),
+        disconnectShop: jest.fn(),
+        requestShopReload,
+      } as never,
+      storage,
     );
+  });
+
+  it('rejects a logo with an invalid image signature', async () => {
+    await expect(
+      service.uploadLogo('shop', Buffer.from('invalid'), 'image/png'),
+    ).rejects.toThrow('Choose a PNG or JPEG logo up to 5 MB');
+    expect(storage.write).not.toHaveBeenCalled();
+  });
+
+  it('replaces the shop logo before removing the previous file', async () => {
+    const bytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    repository.replaceLogo.mockResolvedValue('public/shop/logo/old.png');
+    await service.uploadLogo('shop', bytes, 'image/png');
+
+    expect(storage.write).toHaveBeenCalledWith({
+      ownerId: 'shop',
+      resourceId: 'logo',
+      bytes,
+      extension: 'png',
+      visibility: StorageVisibility.Public,
+    });
+    expect(repository.replaceLogo).toHaveBeenCalledWith(
+      'shop',
+      'public/shop/logo/new.png',
+    );
+    expect(storage.remove).toHaveBeenCalledWith('public/shop/logo/old.png');
+  });
+
+  it('removes the new file if the logo update fails', async () => {
+    const bytes = Buffer.from([255, 216, 255]);
+    repository.replaceLogo.mockRejectedValue(new Error('Update failed'));
+    await expect(
+      service.uploadLogo('shop', bytes, 'image/jpeg'),
+    ).rejects.toThrow('Update failed');
+    expect(storage.remove).toHaveBeenCalledWith('public/shop/logo/new.png');
   });
 
   it('returns a shop by ID', async () => {
