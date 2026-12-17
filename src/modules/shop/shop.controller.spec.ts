@@ -25,7 +25,10 @@ describe('ShopController', () => {
 
   it('restricts shop reload to super admins', () => {
     expect(
-      Reflect.getMetadata(ROLES_KEY, ShopController.prototype.reload),
+      Reflect.getMetadata(
+        ROLES_KEY,
+        Reflect.get(ShopController.prototype, 'reload'),
+      ),
     ).toEqual([Role.SuperAdmin]);
   });
 

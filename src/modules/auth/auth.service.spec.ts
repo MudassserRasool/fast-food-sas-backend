@@ -169,32 +169,29 @@ describe('AuthService', () => {
   it('issues a setup code for a shopkeeper in the specified shop without sending email', async () => {
     user.passwordSetupAdminId = 'admin';
 
-    await expect(
-      service.issueShopkeeperSetup('shop', user.email),
-    ).resolves.toEqual({
-      code: expect.any(String),
-    });
+    const setup = await service.issueShopkeeperSetup('shop', user.email);
+    expect(setup.code).toEqual(expect.any(String));
 
-    expect(repository.createPasswordReset).toHaveBeenCalledWith(
+    expect(repository.createPasswordReset.mock.calls).toContainEqual([
       user.id,
       expect.any(String),
       'admin',
-    );
-    expect(mailer.sendPasswordReset).not.toHaveBeenCalled();
+    ]);
+    expect(mailer.sendPasswordReset.mock.calls).toHaveLength(0);
   });
 
   it('rejects setup code generation for a shopkeeper in another shop', async () => {
     await expect(
       service.issueShopkeeperSetup('other-shop', user.email),
     ).rejects.toThrow('No active shopkeeper uses that email for this shop.');
-    expect(repository.createPasswordReset).not.toHaveBeenCalled();
+    expect(repository.createPasswordReset.mock.calls).toHaveLength(0);
   });
 
   it('keeps first-time setup out of the email reset flow', async () => {
     user.passwordSetupAdminId = 'admin';
     await service.requestPasswordReset(user.email);
-    expect(repository.createPasswordReset).not.toHaveBeenCalled();
-    expect(mailer.sendPasswordReset).not.toHaveBeenCalled();
+    expect(repository.createPasswordReset.mock.calls).toHaveLength(0);
+    expect(mailer.sendPasswordReset.mock.calls).toHaveLength(0);
   });
 
   it('gives an unknown account the same reset response', async () => {

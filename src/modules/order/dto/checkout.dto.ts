@@ -14,7 +14,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { PaymentMethod } from '../order.constants';
+import { ORDER_LIMITS, PaymentMethod } from '../order.constants';
 
 export class CheckoutItemDto {
   @ApiProperty({ format: 'uuid' })
@@ -24,15 +24,19 @@ export class CheckoutItemDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(99)
+  @Max(ORDER_LIMITS.quantityPerLine)
   quantity!: number;
 }
 
 export class CheckoutDto {
-  @ApiProperty({ type: [CheckoutItemDto], minItems: 1, maxItems: 50 })
+  @ApiProperty({
+    type: [CheckoutItemDto],
+    minItems: 1,
+    maxItems: ORDER_LIMITS.lines,
+  })
   @IsArray()
   @ArrayMinSize(1)
-  @ArrayMaxSize(50)
+  @ArrayMaxSize(ORDER_LIMITS.lines)
   @ValidateNested({ each: true })
   @Type(() => CheckoutItemDto)
   items!: CheckoutItemDto[];

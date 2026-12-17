@@ -25,7 +25,7 @@ async function bootstrap() {
     warn: (message, context) => recordLog('warn', message, context),
     debug: (message, context) => recordLog('debug', message, context),
     verbose: (message, context) => recordLog('verbose', message, context),
-    fatal: (message, context, ...optionalParams) =>
+    fatal: (message, context, ...optionalParams: unknown[]) =>
       recordLog('fatal', message, context, ...optionalParams),
   });
   configureApp(app);
@@ -36,10 +36,20 @@ async function bootstrap() {
   const url = await app.getUrl();
   const startup = `Backend is running at ${url}\nSwagger documentation is available at ${url}/api/docs`;
   console.log(startup);
-  await writeLog({ timestamp: new Date().toISOString(), level: 'log', context: 'Bootstrap', message: startup });
+  await writeLog({
+    timestamp: new Date().toISOString(),
+    level: 'log',
+    context: 'Bootstrap',
+    message: startup,
+  });
 }
 
-function recordLog(level: string, message: unknown, context?: unknown, ...details: unknown[]) {
+function recordLog(
+  level: string,
+  message: unknown,
+  context?: unknown,
+  ...details: unknown[]
+) {
   const entry = {
     timestamp: new Date().toISOString(),
     level,
@@ -54,9 +64,11 @@ function recordLog(level: string, message: unknown, context?: unknown, ...detail
         ? console.warn
         : console.log;
   output(message, ...details);
-  logQueue = logQueue.then(() => writeLog(entry)).catch((error) => {
-    console.error('Could not write backend JSONL log', error);
-  });
+  logQueue = logQueue
+    .then(() => writeLog(entry))
+    .catch((error) => {
+      console.error('Could not write backend JSONL log', error);
+    });
 }
 
 void bootstrap();

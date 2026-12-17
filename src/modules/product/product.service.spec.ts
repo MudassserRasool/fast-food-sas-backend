@@ -49,9 +49,9 @@ describe('ProductService', () => {
       repository,
       {
         get: jest.fn(),
-        namesByIds: jest.fn().mockResolvedValue([
-          { id: 'category', name: 'Meals' },
-        ]),
+        namesByIds: jest
+          .fn()
+          .mockResolvedValue([{ id: 'category', name: 'Meals' }]),
       } as unknown as CategoryService,
       shops,
       storage,

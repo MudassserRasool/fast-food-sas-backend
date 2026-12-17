@@ -133,6 +133,9 @@ describe('OrderService', () => {
       subtotalMinor: 25000,
       estimatedMinutes: 20,
     });
+    expect(first.whatsappUrl).toContain(
+      encodeURIComponent('Payment method: Cash on delivery'),
+    );
     expect(first.guestAccessToken).toEqual(expect.any(String));
     expect(replay).toEqual(first);
     expect(repository.createOrder).toHaveBeenCalledTimes(1);
@@ -151,6 +154,20 @@ describe('OrderService', () => {
       'Amina',
       expect.anything(),
     );
+  });
+
+  it('rejects a missing product even if the lookup returns the expected row count', async () => {
+    await expect(
+      service.checkout('shop', 'retry-key-123', {
+        items: [
+          { productId: '20000000-0000-4000-8000-000000000002', quantity: 1 },
+        ],
+        paymentMethod: PaymentMethod.CashOnDelivery,
+        phone: '03001234567',
+        name: 'Amina',
+      }),
+    ).rejects.toThrow('A product is unavailable');
+    expect(repository.createOrder).not.toHaveBeenCalled();
   });
 
   it('rejects reuse of an idempotency key for a different normalized checkout', async () => {
@@ -725,6 +742,9 @@ describe('OrderService', () => {
       expect.anything(),
     );
     expect(result.paymentProofUrl).toContain('/public/payment-proofs/');
+    expect(result.whatsappUrl).toContain(
+      encodeURIComponent('Payment method: Online payment'),
+    );
     expect(result.whatsappUrl).toContain(encodeURIComponent('Payment proof:'));
   });
 

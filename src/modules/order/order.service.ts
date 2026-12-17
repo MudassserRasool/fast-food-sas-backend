@@ -35,11 +35,12 @@ import {
   PaymentStatus,
 } from './order.constants';
 import { OrderRepository, type CheckoutUploadRecord } from './order.repository';
+import { priceCheckout } from './checkout-pricing';
 import type { CheckoutDto } from './dto/checkout.dto';
 import type { ListOrdersDto } from './dto/list-orders.dto';
 
 interface CanonicalCheckout {
-  items: { productId: string; quantity: number }[];
+  items: CheckoutDto['items'];
   paymentMethod: PaymentMethod;
   paymentProofUploadId: string | null;
   phone: string;
@@ -193,36 +194,9 @@ export class OrderService {
         productIds,
         context.manager,
       );
-      if (products.length !== productIds.length)
-        throw new ConflictException('A product is unavailable');
-      const productById = new Map(
-        products.map((product) => [product.id, product]),
-      );
-      const lineItems = canonical.items.map((item) => {
-        const product = productById.get(item.productId)!;
-        if (product.price_minor > ORDER_LIMITS.unitMinor)
-          throw new BadRequestException(
-            'Product price exceeds the 100,000 PKR limit',
-          );
-        return {
-          product,
-          quantity: item.quantity,
-          lineTotalMinor: product.price_minor * item.quantity,
-        };
-      });
-      const subtotalMinor = lineItems.reduce(
-        (total, item) => total + item.lineTotalMinor,
-        0,
-      );
-      if (
-        !Number.isSafeInteger(subtotalMinor) ||
-        subtotalMinor > ORDER_LIMITS.totalMinor
-      )
-        throw new BadRequestException(
-          'Order total exceeds the 10,000,000 PKR limit',
-        );
-      const estimateMinutes = Math.max(
-        ...lineItems.map(({ product }) => product.prep_time_minutes),
+      const { lineItems, subtotalMinor, estimateMinutes } = priceCheckout(
+        canonical.items,
+        products,
       );
       let upload: CheckoutUploadRecord | undefined;
       if (canonical.paymentMethod === PaymentMethod.Online) {
@@ -353,6 +327,7 @@ export class OrderService {
           orderNumber,
           name: canonical.name,
           phone: canonical.phone,
+          paymentMethod: canonical.paymentMethod,
           lines: lineItems.map(({ product, quantity }) => ({
             name: product.name,
             quantity,
@@ -964,6 +939,7 @@ export class OrderService {
       orderNumber: string;
       name: string;
       phone: string;
+      paymentMethod: PaymentMethod;
       lines: { name: string; quantity: number }[];
       totalMinor: number;
       proofUrl: string | null;
@@ -975,6 +951,7 @@ export class OrderService {
       `Customer: ${order.name} (${order.phone})`,
       ...order.lines.map((line) => `${line.quantity} × ${line.name}`),
       `Total: PKR ${(order.totalMinor / 100).toFixed(2)}`,
+      `Payment method: ${order.paymentMethod === PaymentMethod.Online ? 'Online payment' : 'Cash on delivery'}`,
       ...(order.proofUrl ? [`Payment proof: ${order.proofUrl}`] : []),
     ].join('\n');
     return `https://wa.me/${phone.replace(/\D/g, '')}?text=${encodeURIComponent(message)}`;

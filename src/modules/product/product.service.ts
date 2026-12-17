@@ -87,10 +87,9 @@ export class ProductService {
       throw new ForbiddenException('This menu is currently unavailable');
     }
     const result = await this.list(shop.id, input, true);
-    const categories = await this.categories.namesByIds(
-      shop.id,
-      [...new Set(result.data.map((product) => product.categoryId))],
-    );
+    const categories = await this.categories.namesByIds(shop.id, [
+      ...new Set(result.data.map((product) => product.categoryId)),
+    ]);
     const categoryNames = new Map(
       categories.map((category) => [category.id, category.name]),
     );

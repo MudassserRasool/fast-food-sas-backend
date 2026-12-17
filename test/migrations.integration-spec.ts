@@ -48,7 +48,7 @@ describe('Database migrations', () => {
       expect(indexesAfterReapply.map(({ indexname }) => indexname)).toEqual(
         expect.arrayContaining(['orders_shop_created', 'orders_created']),
       );
-      for (const _migration of database.migrations) {
+      for (let i = 0; i < database.migrations.length; i++) {
         await database.undoLastMigration();
       }
       expect(await runner.hasTable('foundation')).toBe(false);

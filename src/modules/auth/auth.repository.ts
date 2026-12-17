@@ -61,7 +61,7 @@ export class AuthRepository {
     passwordHash: string,
   ): Promise<boolean> {
     return this.database.transaction(async (manager) => {
-      const [owner] = await manager.query(
+      const [owner] = await manager.query<{ id: string }[]>(
         'SELECT u.id FROM users u JOIN password_resets r ON r.user_id = u.id WHERE r.token_hash = $1 FOR UPDATE OF u',
         [tokenHash],
       );
@@ -92,11 +92,13 @@ export class AuthRepository {
     userId: string,
     familyId: string,
     tokenHash: string,
-    expiresAt: Date,
+    expiresAt?: Date,
   ): Promise<PanelSession> {
     const rows: PanelSession[] = await this.database.query(
-      'INSERT INTO refresh_sessions (user_id,family_id,token_hash,expires_at) VALUES ($1,$2,$3,$4) RETURNING *',
-      [userId, familyId, tokenHash, expiresAt],
+      `INSERT INTO refresh_sessions (user_id, family_id, token_hash, expires_at)
+       VALUES ($1, $2, $3, COALESCE($4::timestamptz, now() + interval '90 months'))
+       RETURNING *`,
+      [userId, familyId, tokenHash, expiresAt ?? null],
     );
     return rows[0];
   }

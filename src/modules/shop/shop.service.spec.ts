@@ -67,7 +67,7 @@ describe('ShopService', () => {
     await expect(
       service.uploadLogo('shop', Buffer.from('invalid'), 'image/png'),
     ).rejects.toThrow('Choose a PNG or JPEG logo up to 5 MB');
-    expect(storage.write).not.toHaveBeenCalled();
+    expect(storage.write.mock.calls).toHaveLength(0);
   });
 
   it('replaces the shop logo before removing the previous file', async () => {
@@ -75,18 +75,22 @@ describe('ShopService', () => {
     repository.replaceLogo.mockResolvedValue('public/shop/logo/old.png');
     await service.uploadLogo('shop', bytes, 'image/png');
 
-    expect(storage.write).toHaveBeenCalledWith({
-      ownerId: 'shop',
-      resourceId: 'logo',
-      bytes,
-      extension: 'png',
-      visibility: StorageVisibility.Public,
-    });
-    expect(repository.replaceLogo).toHaveBeenCalledWith(
+    expect(storage.write.mock.calls).toContainEqual([
+      {
+        ownerId: 'shop',
+        resourceId: 'logo',
+        bytes,
+        extension: 'png',
+        visibility: StorageVisibility.Public,
+      },
+    ]);
+    expect(repository.replaceLogo.mock.calls).toContainEqual([
       'shop',
       'public/shop/logo/new.png',
-    );
-    expect(storage.remove).toHaveBeenCalledWith('public/shop/logo/old.png');
+    ]);
+    expect(storage.remove.mock.calls).toContainEqual([
+      'public/shop/logo/old.png',
+    ]);
   });
 
   it('removes the new file if the logo update fails', async () => {
@@ -95,7 +99,9 @@ describe('ShopService', () => {
     await expect(
       service.uploadLogo('shop', bytes, 'image/jpeg'),
     ).rejects.toThrow('Update failed');
-    expect(storage.remove).toHaveBeenCalledWith('public/shop/logo/new.png');
+    expect(storage.remove.mock.calls).toContainEqual([
+      'public/shop/logo/new.png',
+    ]);
   });
 
   it('returns a shop by ID', async () => {

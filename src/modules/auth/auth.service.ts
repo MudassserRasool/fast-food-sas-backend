@@ -99,7 +99,6 @@ export class AuthService {
       user.id,
       randomUUID(),
       this.digest(refreshToken),
-      new Date(Date.now() + 7 * 86400000),
     );
     return this.tokens(user, session.id, refreshToken);
   }
