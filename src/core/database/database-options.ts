@@ -28,6 +28,8 @@ import { Foundation1765800000000 } from './migrations/1765800000000-foundation';
 import { CoreSchema1765800001000 } from './migrations/1765800001000-core-schema';
 import { OrderPerformanceIndexes1765800008000 } from './migrations/1765800008000-order-performance-indexes';
 
+import { ShopkeeperPasswordSetup1765800009000 } from './migrations/1765800009000-shopkeeper-password-setup';
+
 export function databaseOptions(env: Record<string, unknown>) {
   return {
     type: 'postgres' as const,
@@ -63,6 +65,7 @@ export function databaseOptions(env: Record<string, unknown>) {
       CustomerAuth1765800006000,
       Orders1765800007000,
       OrderPerformanceIndexes1765800008000,
+      ShopkeeperPasswordSetup1765800009000,
     ],
     synchronize: false,
     extra: {

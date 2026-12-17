@@ -15,6 +15,8 @@ export class User {
   email!: string;
   @Column({ name: 'password_hash', type: 'text', nullable: false })
   passwordHash!: string;
+  @Column({ name: 'password_setup_admin_id', type: 'uuid', nullable: true })
+  passwordSetupAdminId!: string | null;
   @Column({ name: 'role', type: 'text', nullable: false })
   role!: Role;
   @Column({ name: 'shop_id', type: 'uuid', nullable: true })

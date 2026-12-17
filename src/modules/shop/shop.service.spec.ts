@@ -126,14 +126,17 @@ describe('ShopService', () => {
   });
 
   it('normalizes phone fields during onboarding', async () => {
-    await service.create({
-      slug: 'new-shop',
-      name: 'Shop',
-      ownerName: 'Owner',
-      email: 'a@fixture.invalid',
-      phone: '03001234567',
-      whatsappNumber: '03001234567',
-    });
+    await service.create(
+      {
+        slug: 'new-shop',
+        name: 'Shop',
+        ownerName: 'Owner',
+        email: 'a@fixture.invalid',
+        phone: '03001234567',
+        whatsappNumber: '03001234567',
+      },
+      'admin',
+    );
     expect(repository.create.mock.calls[0][0]).toMatchObject({
       phone: '+923001234567',
     });

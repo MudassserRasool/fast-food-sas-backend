@@ -32,7 +32,7 @@ export class ShopService {
     private readonly realtime: RealtimeService,
   ) {}
 
-  async create(input: CreateShopDto) {
+  async create(input: CreateShopDto, adminId: string) {
     const { shopkeeperEmail, ...fields } = input;
     const shop = {
       ...fields,
@@ -42,6 +42,7 @@ export class ShopService {
     if (!shopkeeperEmail) return this.repository.create(shop);
     return this.repository.createWithShopkeeper(shop, {
       email: shopkeeperEmail.trim().toLowerCase(),
+      passwordSetupAdminId: adminId,
       passwordHash: await hash(randomBytes(32).toString('base64url'), 12),
     });
   }

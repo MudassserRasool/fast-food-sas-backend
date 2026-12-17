@@ -14,7 +14,7 @@ export class ShopRepository {
 
   async createWithShopkeeper(
     input: Partial<Shop>,
-    account: Pick<User, 'email' | 'passwordHash'>,
+    account: Pick<User, 'email' | 'passwordHash' | 'passwordSetupAdminId'>,
   ) {
     try {
       return await this.database.transaction(async (manager) => {

@@ -8,6 +8,9 @@ import {
   Controller,
   Get,
   Patch,
+  Header,
+  Param,
+  ParseUUIDPipe,
   Post,
   Req,
   UseGuards,
@@ -64,6 +67,20 @@ export class AuthController {
   @ApiOperation({ summary: 'Read the authenticated administrator session' })
   adminSession(@Req() request: { user: PanelIdentity }) {
     return this.auth.ownProfile(request.user);
+  }
+
+  @Post('admin/shops/:shopId/password-setup')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SuperAdmin)
+  @ApiBearerAuth()
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @ApiOperation({ summary: 'Generate a one-time shopkeeper password code' })
+  issueShopkeeperSetup(
+    @Param('shopId', ParseUUIDPipe) shopId: string,
+    @Body() input: ResetRequestDto,
+  ) {
+    return this.auth.issueShopkeeperSetup(shopId, input.email);
   }
 
   @Post('password-reset/request')

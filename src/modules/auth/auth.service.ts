@@ -1,7 +1,9 @@
 import { MailerService } from '../../core/mailer/mailer.service';
 import {
+  ConflictException,
   ForbiddenException,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -163,14 +165,45 @@ export class AuthService {
     return this.repository.findShop(identity.shopId);
   }
 
+  async issueShopkeeperSetup(shopId: string, email: string) {
+    const user = await this.repository.findUserByEmail(
+      email.trim().toLowerCase(),
+    );
+    if (
+      user?.role !== Role.Shopkeeper ||
+      user.shopId !== shopId ||
+      user.status !== UserStatus.Active
+    ) {
+      throw new NotFoundException(
+        'No active shopkeeper uses that email for this shop.',
+      );
+    }
+
+    const code = randomBytes(32).toString('base64url');
+    const created = await this.repository.createPasswordReset(
+      user.id,
+      this.digest(code),
+      user.passwordSetupAdminId,
+    );
+    if (!created) {
+      throw new ConflictException(
+        'The shopkeeper account changed. Try generating a new code.',
+      );
+    }
+    return { code };
+  }
+
   async requestPasswordReset(email: string) {
     const user = await this.repository.findUserByEmail(
       email.trim().toLowerCase(),
     );
-    if (user?.status === UserStatus.Active) {
+    if (user?.status === UserStatus.Active && !user.passwordSetupAdminId) {
       const token = randomBytes(32).toString('base64url');
-      await this.repository.createPasswordReset(user.id, this.digest(token));
-      await this.mailer.sendPasswordReset(user.email, token);
+      if (
+        await this.repository.createPasswordReset(user.id, this.digest(token))
+      ) {
+        await this.mailer.sendPasswordReset(user.email, token);
+      }
     }
     return {
       message:
@@ -184,7 +217,9 @@ export class AuthService {
       await hash(password, 12),
     );
     if (!changed)
-      throw new UnauthorizedException('Reset link is invalid or expired');
+      throw new UnauthorizedException(
+        'This setup code or reset link is invalid, expired, or already used.',
+      );
     return { passwordChanged: true };
   }
 

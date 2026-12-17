@@ -33,11 +33,17 @@ export class AuthRepository {
     await this.database.getRepository(Shop).update({ id: shopId }, { name });
   }
 
-  async createPasswordReset(userId: string, tokenHash: string): Promise<void> {
-    await this.database.transaction(async (manager) => {
-      await manager.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [
-        userId,
-      ]);
+  async createPasswordReset(
+    userId: string,
+    tokenHash: string,
+    setupAdminId: string | null = null,
+  ): Promise<boolean> {
+    return this.database.transaction(async (manager) => {
+      const user = await manager.getRepository(User).findOne({
+        where: { id: userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!user || user.passwordSetupAdminId !== setupAdminId) return false;
       await manager.query(
         'UPDATE password_resets SET used_at = now(), updated_at = now() WHERE user_id = $1 AND used_at IS NULL',
         [userId],
@@ -46,6 +52,7 @@ export class AuthRepository {
         "INSERT INTO password_resets (user_id,token_hash,expires_at) VALUES ($1,$2,now() + interval '30 minutes')",
         [userId, tokenHash],
       );
+      return true;
     });
   }
 
@@ -54,6 +61,11 @@ export class AuthRepository {
     passwordHash: string,
   ): Promise<boolean> {
     return this.database.transaction(async (manager) => {
+      const [owner] = await manager.query(
+        'SELECT u.id FROM users u JOIN password_resets r ON r.user_id = u.id WHERE r.token_hash = $1 FOR UPDATE OF u',
+        [tokenHash],
+      );
+      if (!owner) return false;
       const rows: { id: string; user_id: string }[] = await manager.query(
         'SELECT id,user_id FROM password_resets WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() FOR UPDATE',
         [tokenHash],
@@ -61,7 +73,7 @@ export class AuthRepository {
       const reset = rows[0];
       if (!reset) return false;
       await manager.query(
-        'UPDATE users SET password_hash = $1, updated_at = now() WHERE id = $2',
+        'UPDATE users SET password_hash = $1, password_setup_admin_id = NULL, updated_at = now() WHERE id = $2',
         [passwordHash, reset.user_id],
       );
       await manager.query(

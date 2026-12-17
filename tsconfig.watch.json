@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "outDir": "./.tmp/nest-watch",
+    "tsBuildInfoFile": "./.tmp/nest-watch/tsconfig.watch.tsbuildinfo"
+  }
+}

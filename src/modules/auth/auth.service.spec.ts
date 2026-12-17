@@ -32,7 +32,7 @@ describe('AuthService', () => {
       revokeUser: jest.fn(),
       rotate: jest.fn(),
       updateShopName: jest.fn(),
-      createPasswordReset: jest.fn(),
+      createPasswordReset: jest.fn().mockResolvedValue(true),
       consumePasswordReset: jest.fn(),
     } as unknown as jest.Mocked<AuthRepository>;
     jwt = {
@@ -164,6 +164,37 @@ describe('AuthService', () => {
       user.email,
       expect.any(String),
     ]);
+  });
+
+  it('issues a setup code for a shopkeeper in the specified shop without sending email', async () => {
+    user.passwordSetupAdminId = 'admin';
+
+    await expect(
+      service.issueShopkeeperSetup('shop', user.email),
+    ).resolves.toEqual({
+      code: expect.any(String),
+    });
+
+    expect(repository.createPasswordReset).toHaveBeenCalledWith(
+      user.id,
+      expect.any(String),
+      'admin',
+    );
+    expect(mailer.sendPasswordReset).not.toHaveBeenCalled();
+  });
+
+  it('rejects setup code generation for a shopkeeper in another shop', async () => {
+    await expect(
+      service.issueShopkeeperSetup('other-shop', user.email),
+    ).rejects.toThrow('No active shopkeeper uses that email for this shop.');
+    expect(repository.createPasswordReset).not.toHaveBeenCalled();
+  });
+
+  it('keeps first-time setup out of the email reset flow', async () => {
+    user.passwordSetupAdminId = 'admin';
+    await service.requestPasswordReset(user.email);
+    expect(repository.createPasswordReset).not.toHaveBeenCalled();
+    expect(mailer.sendPasswordReset).not.toHaveBeenCalled();
   });
 
   it('gives an unknown account the same reset response', async () => {

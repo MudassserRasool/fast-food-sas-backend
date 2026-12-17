@@ -72,8 +72,11 @@ export class ShopController {
   @Roles(Role.SuperAdmin)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Onboard a shop (super admin)' })
-  create(@Body() input: CreateShopDto) {
-    return this.shops.create(input);
+  create(
+    @Body() input: CreateShopDto,
+    @Req() request: { user: PanelIdentity },
+  ) {
+    return this.shops.create(input, request.user.userId);
   }
 
   @Get()
