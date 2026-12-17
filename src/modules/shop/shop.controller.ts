@@ -87,6 +87,15 @@ export class ShopController {
     return this.shops.list(query.page, query.limit, query.status);
   }
 
+  @Get(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SuperAdmin)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Read shop details (super admin)' })
+  get(@Param('id', ParseUUIDPipe) id: string) {
+    return this.shops.get(id);
+  }
+
   @Patch(':id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.SuperAdmin)

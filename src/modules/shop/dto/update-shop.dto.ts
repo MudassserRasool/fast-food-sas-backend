@@ -1,5 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { PartialType } from '@nestjs/swagger';
+import { ApiProperty, OmitType, PartialType } from '@nestjs/swagger';
 import {
   IsEnum,
   Matches,
@@ -15,7 +14,9 @@ import {
   SuspensionMode,
 } from '../../../common/constants/shop-state';
 
-export class UpdateShopDto extends PartialType(CreateShopDto) {
+export class UpdateShopDto extends PartialType(
+  OmitType(CreateShopDto, ['shopkeeperEmail'] as const),
+) {
   @ApiProperty({ required: false })
   @IsOptional()
   @Matches(/^#[0-9a-fA-F]{6}$/)
