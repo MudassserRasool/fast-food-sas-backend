@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource, EntityManager } from 'typeorm';
+import { PrismaClient, Prisma } from '@prisma/client';
 import {
   runWithTransaction,
   type TransactionContext,
@@ -21,38 +21,39 @@ export interface OtpRequest {
 
 @Injectable()
 export class OtpRepository {
-  constructor(private readonly database: DataSource) {}
+  constructor(private readonly database: PrismaClient) {}
 
   transaction<T>(work: (context: TransactionContext) => Promise<T>) {
     return runWithTransaction(this.database, work);
   }
 
-  async shop(shopId: string, manager?: EntityManager) {
-    const rows = (await (manager ?? this.database.manager).query(
-      `SELECT id, status, otp_method, notification_tone_id FROM shops WHERE id = $1 AND deleted_at IS NULL${manager ? ' FOR SHARE' : ''}`,
-      [shopId],
-    )) as unknown as {
-      id: string;
-      status: string;
-      otp_method: 'manual' | 'sms';
-      notification_tone_id: string | null;
-    }[];
-    return rows[0] as
-      | {
-          id: string;
-          status: string;
-          otp_method: 'manual' | 'sms';
-          notification_tone_id: string | null;
+  async shop(shopId: string, manager?: Prisma.TransactionClient) {
+    const shop = await (manager ?? this.database).shops.findFirst({
+      where: { id: shopId, deletedAt: null },
+      select: {
+        id: true,
+        status: true,
+        otpMethod: true,
+        notificationToneId: true,
+      },
+    });
+    return shop
+      ? {
+          id: shop.id,
+          status: shop.status,
+          otp_method: shop.otpMethod as OtpRequest['method'],
+          notification_tone_id: shop.notificationToneId,
         }
-      | undefined;
+      : undefined;
   }
 
   async shopBySlug(slug: string) {
-    const rows = (await this.database.query(
-      'SELECT id FROM shops WHERE slug=$1 AND deleted_at IS NULL',
-      [slug],
-    )) as unknown as { id: string }[];
-    return rows[0]?.id as string | undefined;
+    return (
+      await this.database.shops.findFirst({
+        where: { slug, deletedAt: null },
+        select: { id: true },
+      })
+    )?.id;
   }
 
   async create(
@@ -63,55 +64,67 @@ export class OtpRepository {
     ipHash: string,
     context: TransactionContext,
   ) {
-    const manager = context.manager;
-    await manager.query(
-      "UPDATE otp_requests SET status = 'expired', code_ciphertext = NULL, updated_at = now() WHERE shop_id = $1 AND phone_e164 = $2 AND status = 'pending'",
-      [shopId, phone],
-    );
-    const rows = (await manager.query(
-      "INSERT INTO otp_requests (shop_id,phone_e164,method,code_ciphertext,requested_ip_hash,expires_at) VALUES ($1,$2,$3,$4,$5,now() + interval '5 minutes') RETURNING *",
-      [shopId, phone, method, ciphertext, ipHash],
-    )) as unknown as OtpRequest[];
-    return rows[0];
+    const key = { shop_id: shopId, phone_e164: phone };
+    await context.manager.otp_requests.updateMany({
+      where: { ...key, status: 'pending' },
+      data: { status: 'expired', code_ciphertext: null },
+    });
+    return context.manager.otp_requests.create({
+      data: {
+        ...key,
+        method,
+        code_ciphertext: ciphertext,
+        requested_ip_hash: ipHash,
+        expires_at: new Date(Date.now() + 300000),
+      },
+    }) as Promise<OtpRequest>;
   }
 
   async setProviderReference(id: string, reference: string) {
-    await this.database.query(
-      "UPDATE otp_requests SET provider_reference=$2, updated_at=now() WHERE id=$1 AND status='pending'",
-      [id, reference],
-    );
+    await this.database.otp_requests.updateMany({
+      where: { id, status: 'pending' },
+      data: { provider_reference: reference },
+    });
   }
 
   async fail(id: string) {
-    await this.database.query(
-      "UPDATE otp_requests SET status='failed', code_ciphertext=NULL, updated_at=now() WHERE id=$1 AND status='pending'",
-      [id],
-    );
+    await this.database.otp_requests.updateMany({
+      where: { id, status: 'pending' },
+      data: { status: 'failed', code_ciphertext: null },
+    });
   }
 
   async recentCounts(
     shopId: string,
     phone: string,
     ipHash: string,
-    manager: EntityManager,
+    manager: Prisma.TransactionClient,
   ) {
-    const rows = (await manager.query(
-      "SELECT count(*) FILTER (WHERE shop_id=$1 AND phone_e164=$2)::int AS phone_count, count(*) FILTER (WHERE requested_ip_hash=$3)::int AS ip_count, max(created_at) FILTER (WHERE shop_id=$1 AND phone_e164=$2) AS last_phone_at FROM otp_requests WHERE created_at > now() - interval '1 hour'",
-      [shopId, phone, ipHash],
-    )) as unknown as {
-      phone_count: number;
-      ip_count: number;
-      last_phone_at: Date | null;
-    }[];
-    return rows[0];
+    const created_at = { gt: new Date(Date.now() - 3600000) };
+    const stats = await manager.otp_requests.aggregate({
+      where: { shop_id: shopId, phone_e164: phone, created_at },
+      _count: true,
+      _max: { created_at: true },
+    });
+    const ip_count = await manager.otp_requests.count({
+      where: { requested_ip_hash: ipHash, created_at },
+    });
+    return {
+      phone_count: stats._count,
+      last_phone_at: stats._max.created_at,
+      ip_count,
+    };
   }
 
-  async lockLatest(shopId: string, phone: string, manager: EntityManager) {
-    const rows: OtpRequest[] = await manager.query(
-      'SELECT * FROM otp_requests WHERE shop_id=$1 AND phone_e164=$2 ORDER BY created_at DESC LIMIT 1 FOR UPDATE',
-      [shopId, phone],
-    );
-    return rows[0];
+  async lockLatest(
+    shopId: string,
+    phone: string,
+    manager: Prisma.TransactionClient,
+  ) {
+    return ((await manager.otp_requests.findFirst({
+      where: { shop_id: shopId, phone_e164: phone },
+      orderBy: { created_at: 'desc' },
+    })) ?? undefined) as OtpRequest | undefined;
   }
 
   async updateStatus(
@@ -119,10 +132,10 @@ export class OtpRepository {
     status: OtpRequest['status'],
     context: TransactionContext,
   ) {
-    await context.manager.query(
-      'UPDATE otp_requests SET status=$2, code_ciphertext=NULL, updated_at=now() WHERE id=$1',
-      [id, status],
-    );
+    await context.manager.otp_requests.update({
+      where: { id },
+      data: { status, code_ciphertext: null },
+    });
   }
 
   async incrementAttempts(
@@ -130,48 +143,61 @@ export class OtpRepository {
     attempts: number,
     context: TransactionContext,
   ) {
-    await context.manager.query(
-      "UPDATE otp_requests SET attempts=$2, status=CASE WHEN $2 >= 5 THEN 'locked' ELSE 'pending' END, code_ciphertext=CASE WHEN $2 >= 5 THEN NULL ELSE code_ciphertext END, updated_at=now() WHERE id=$1",
-      [id, attempts],
-    );
+    await context.manager.otp_requests.update({
+      where: { id },
+      data: {
+        attempts,
+        status: attempts >= 5 ? 'locked' : 'pending',
+        code_ciphertext: attempts >= 5 ? null : undefined,
+      },
+    });
   }
 
   async reveal(shopId: string, id: string) {
-    const rows: OtpRequest[] = await this.database.query(
-      "SELECT * FROM otp_requests WHERE shop_id=$1 AND id=$2 AND method='manual' AND status='pending' AND expires_at > now()",
-      [shopId, id],
-    );
-    return rows[0];
+    return this.database.otp_requests.findFirst({
+      where: {
+        id,
+        shop_id: shopId,
+        status: 'pending',
+        method: 'manual',
+        expires_at: { gt: new Date() },
+      },
+    }) as Promise<OtpRequest | null>;
   }
 
   async listPending(shopId: string, page: number, limit: number) {
-    const result = (await this.database.query(
-      "SELECT id,phone_e164,method,status,expires_at,created_at FROM otp_requests WHERE shop_id=$1 AND status='pending' AND expires_at > now() ORDER BY created_at DESC LIMIT $2 OFFSET $3",
-      [shopId, limit, (page - 1) * limit],
-    )) as unknown as {
-      id: string;
-      phone_e164: string;
-      method: string;
-      status: string;
-      expires_at: Date;
-      created_at: Date;
-    }[];
-    const counts = (await this.database.query(
-      "SELECT count(*)::int AS total FROM otp_requests WHERE shop_id=$1 AND status='pending' AND expires_at > now()",
-      [shopId],
-    )) as unknown as { total: number }[];
-    return {
-      data: result,
-      meta: { page, limit, total: Number(counts[0].total) },
+    const where = {
+      shop_id: shopId,
+      status: 'pending',
+      expires_at: { gt: new Date() },
     };
+    const [data, total] = await Promise.all([
+      this.database.otp_requests.findMany({
+        where,
+        select: {
+          id: true,
+          phone_e164: true,
+          method: true,
+          status: true,
+          expires_at: true,
+          created_at: true,
+        },
+        orderBy: { created_at: 'desc' },
+        take: limit,
+        skip: (page - 1) * limit,
+      }),
+      this.database.otp_requests.count({ where }),
+    ]);
+    return { data, meta: { page, limit, total } };
   }
 
   async cleanupExpired() {
-    await this.database.query(
-      "UPDATE otp_requests SET status='expired', code_ciphertext=NULL, updated_at=now() WHERE status='pending' AND expires_at <= now()",
-    );
-    await this.database.query(
-      "DELETE FROM otp_requests WHERE created_at < now() - interval '7 days'",
-    );
+    await this.database.otp_requests.updateMany({
+      where: { status: 'pending', expires_at: { lte: new Date() } },
+      data: { status: 'expired', code_ciphertext: null },
+    });
+    await this.database.otp_requests.deleteMany({
+      where: { created_at: { lt: new Date(Date.now() - 7 * 86400000) } },
+    });
   }
 }

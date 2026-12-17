@@ -41,10 +41,6 @@ export class OtpService {
     await this.blocked.assertNotBlocked(shopId, phone);
     const ipHash = this.hashIp(ip);
     const issued = await this.repository.transaction(async (context) => {
-      await context.manager.query(
-        'SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))',
-        [shopId + ':' + phone, ipHash],
-      );
       const currentShop = await this.repository.shop(shopId, context.manager);
       if (!currentShop || currentShop.status !== 'approved')
         throw this.shopUnavailable();
@@ -165,10 +161,7 @@ export class OtpService {
         );
         return { type: 'success' as const, customerIdentity };
       }
-      await context.manager.query(
-        "UPDATE otp_requests SET status='failed',updated_at=now() WHERE id=$1",
-        [row.id],
-      );
+      await this.repository.updateStatus(row.id, 'failed', context);
       return { type: 'sms-check' as const, id: row.id, attempts: row.attempts };
     });
 
@@ -195,10 +188,7 @@ export class OtpService {
             context.manager,
           );
           if (row?.id === snapshot.id && row.status === 'failed')
-            await context.manager.query(
-              "UPDATE otp_requests SET status='pending' WHERE id=$1",
-              [snapshot.id],
-            );
+            await this.repository.updateStatus(snapshot.id, 'pending', context);
         });
         throw error;
       }

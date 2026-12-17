@@ -1,4 +1,4 @@
-import { resetTestDatabase } from './reset-database';
+import { openTestDatabase, resetTestDatabase } from './reset-database';
 import { AuthRepository } from '../src/modules/auth/auth.repository';
 import { JwtService } from '@nestjs/jwt';
 import type { INestApplication } from '@nestjs/common';
@@ -23,8 +23,7 @@ describe('Panel authentication HTTP', () => {
     });
     configureApp(app);
     await app.init();
-    database = app.get(DataSource);
-    await database.runMigrations();
+    database = await openTestDatabase();
     await database.query(
       "INSERT INTO shops (id,slug,name,owner_name,status) VALUES ('10000000-0000-4000-8000-000000000001','auth-a','A','A','approved'),('10000000-0000-4000-8000-000000000002','auth-b','B','B','approved')",
     );
@@ -36,6 +35,7 @@ describe('Panel authentication HTTP', () => {
 
   afterAll(async () => {
     await resetTestDatabase(database);
+    await database.destroy();
     await app.close();
   });
 

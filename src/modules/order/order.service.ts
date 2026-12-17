@@ -104,11 +104,7 @@ export class OrderService {
     });
     try {
       return await this.repository.transaction(async (context) => {
-        const shop = await this.repository.shopBySlug(
-          slug,
-          context.manager,
-          true,
-        );
+        const shop = await this.repository.shopBySlug(slug, context.manager);
         if (!shop || shop.status !== 'approved') throw this.shopUnavailable();
         await this.blocked.assertNotBlocked(shop.id, phone, context);
         let customerId: string | null = null;
@@ -151,11 +147,7 @@ export class OrderService {
         'Idempotency-Key must contain 8 to 128 characters',
       );
     return this.repository.transaction(async (context) => {
-      const shop = await this.repository.shopBySlug(
-        slug,
-        context.manager,
-        true,
-      );
+      const shop = await this.repository.shopBySlug(slug, context.manager);
       if (!shop) throw new NotFoundException('Shop not found');
       if (shop.status !== 'approved') throw this.shopUnavailable();
       const canonical = await this.canonicalize(
@@ -384,7 +376,6 @@ export class OrderService {
         shopId,
         orderId,
         context.manager,
-        true,
       );
       if (!order) throw new NotFoundException('Order not found');
       const current = String(order.status) as OrderStatus;
@@ -441,8 +432,8 @@ export class OrderService {
       return {
         ...(await this.detailView(shopId, updated, context)),
         paymentUnconfirmed:
-          updated.payment_method === PaymentMethod.Online &&
-          updated.payment_status !== PaymentStatus.Confirmed,
+          (updated.payment_method as PaymentMethod) === PaymentMethod.Online &&
+          (updated.payment_status as PaymentStatus) !== PaymentStatus.Confirmed,
       };
     });
   }
@@ -458,7 +449,6 @@ export class OrderService {
         shopId,
         orderId,
         context.manager,
-        true,
       );
       if (!order) throw new NotFoundException('Order not found');
       if (
@@ -530,7 +520,6 @@ export class OrderService {
         shopId,
         orderId,
         context.manager,
-        true,
       );
       if (!order) throw new NotFoundException('Order not found');
       const current = String(order.payment_status) as PaymentStatus;
@@ -606,11 +595,12 @@ export class OrderService {
         shopId,
         orderId,
         context.manager,
-        true,
       );
       if (!locked) throw new NotFoundException('Order not found');
       this.assertOrderCredential(locked, identity, guestToken);
-      if (locked.payment_status !== PaymentStatus.NotReceived)
+      if (
+        (locked.payment_status as PaymentStatus) !== PaymentStatus.NotReceived
+      )
         throw new ConflictException(
           'A replacement proof is only accepted after a proof is marked not received',
         );
@@ -713,7 +703,6 @@ export class OrderService {
         shopId,
         orderId,
         context.manager,
-        true,
       );
       if (!order) throw new NotFoundException('Order not found');
       if (!order.guest_token_hash || order.guest_token_revoked_at)

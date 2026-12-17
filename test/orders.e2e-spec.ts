@@ -6,15 +6,15 @@ import type { Server } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Readable } from 'node:stream';
+
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/config/configure-app';
-import { resetTestDatabase } from './reset-database';
+import { openTestDatabase, resetTestDatabase } from './reset-database';
 
 function parsePdf(
-  response: Readable,
+  response: request.Response,
   callback: (error: Error | null, body?: Buffer) => void,
 ) {
   const chunks: Buffer[] = [];
@@ -45,8 +45,7 @@ describe('Orders HTTP', () => {
     });
     configureApp(app);
     await app.init();
-    database = app.get(DataSource);
-    await database.runMigrations();
+    database = await openTestDatabase();
     await database.query(
       "INSERT INTO shops (id,slug,name,owner_name,status,whatsapp_number) VALUES ($1,'orders-one','Orders One','Owner','approved','+923001234567'),($2,'orders-two','Orders Two','Owner','approved','+923009876543')",
       [firstShop, secondShop],
@@ -95,6 +94,7 @@ describe('Orders HTTP', () => {
 
   afterAll(async () => {
     await resetTestDatabase(database);
+    await database.destroy();
     await app.close();
     if (previousStoragePath === undefined) delete process.env.STORAGE_PATH;
     else process.env.STORAGE_PATH = previousStoragePath;

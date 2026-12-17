@@ -1,5 +1,6 @@
+import { serializable } from '../../core/database/transaction-context';
 import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { PrismaClient } from '@prisma/client';
 import { User } from '../user/entities/user.entity';
 import { Shop } from '../shop/entities/shop.entity';
 
@@ -15,22 +16,31 @@ export interface PanelSession {
 
 @Injectable()
 export class AuthRepository {
-  constructor(private readonly database: DataSource) {}
+  constructor(private readonly database: PrismaClient) {}
 
   findUserByEmail(email: string) {
-    return this.database.getRepository(User).findOneBy({ email });
+    return this.database.users.findUnique({
+      where: { email },
+    }) as Promise<User | null>;
   }
 
   findUser(id: string) {
-    return this.database.getRepository(User).findOneBy({ id });
+    return this.database.users.findUnique({
+      where: { id },
+    }) as Promise<User | null>;
   }
 
   findShop(id: string) {
-    return this.database.getRepository(Shop).findOneBy({ id });
+    return this.database.shops.findFirst({
+      where: { id, deletedAt: null },
+    }) as Promise<Shop | null>;
   }
 
   async updateShopName(shopId: string, name: string): Promise<void> {
-    await this.database.getRepository(Shop).update({ id: shopId }, { name });
+    await this.database.shops.update({
+      where: { id: shopId, deletedAt: null },
+      data: { name },
+    });
   }
 
   async createPasswordReset(
@@ -38,20 +48,23 @@ export class AuthRepository {
     tokenHash: string,
     setupAdminId: string | null = null,
   ): Promise<boolean> {
-    return this.database.transaction(async (manager) => {
-      const user = await manager.getRepository(User).findOne({
-        where: { id: userId },
-        lock: { mode: 'pessimistic_write' },
+    return this.database.$transaction(async (tx) => {
+      const owner = await tx.users.updateMany({
+        where: { id: userId, passwordSetupAdminId: setupAdminId },
+        data: { updatedAt: new Date() },
       });
-      if (!user || user.passwordSetupAdminId !== setupAdminId) return false;
-      await manager.query(
-        'UPDATE password_resets SET used_at = now(), updated_at = now() WHERE user_id = $1 AND used_at IS NULL',
-        [userId],
-      );
-      await manager.query(
-        "INSERT INTO password_resets (user_id,token_hash,expires_at) VALUES ($1,$2,now() + interval '30 minutes')",
-        [userId, tokenHash],
-      );
+      if (!owner.count) return false;
+      await tx.password_resets.updateMany({
+        where: { user_id: userId, used_at: null },
+        data: { used_at: new Date() },
+      });
+      await tx.password_resets.create({
+        data: {
+          user_id: userId,
+          token_hash: tokenHash,
+          expires_at: new Date(Date.now() + 1800000),
+        },
+      });
       return true;
     });
   }
@@ -60,30 +73,28 @@ export class AuthRepository {
     tokenHash: string,
     passwordHash: string,
   ): Promise<boolean> {
-    return this.database.transaction(async (manager) => {
-      const [owner] = await manager.query<{ id: string }[]>(
-        'SELECT u.id FROM users u JOIN password_resets r ON r.user_id = u.id WHERE r.token_hash = $1 FOR UPDATE OF u',
-        [tokenHash],
-      );
-      if (!owner) return false;
-      const rows: { id: string; user_id: string }[] = await manager.query(
-        'SELECT id,user_id FROM password_resets WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() FOR UPDATE',
-        [tokenHash],
-      );
-      const reset = rows[0];
+    return serializable(this.database, async (tx) => {
+      const reset = await tx.password_resets.findFirst({
+        where: {
+          token_hash: tokenHash,
+          used_at: null,
+          expires_at: { gt: new Date() },
+        },
+      });
       if (!reset) return false;
-      await manager.query(
-        'UPDATE users SET password_hash = $1, password_setup_admin_id = NULL, updated_at = now() WHERE id = $2',
-        [passwordHash, reset.user_id],
-      );
-      await manager.query(
-        'UPDATE password_resets SET used_at = now(), updated_at = now() WHERE user_id = $1 AND used_at IS NULL',
-        [reset.user_id],
-      );
-      await manager.query(
-        'UPDATE refresh_sessions SET revoked_at = now(), updated_at = now() WHERE user_id = $1',
-        [reset.user_id],
-      );
+      const user_id = reset.user_id;
+      await tx.users.update({
+        where: { id: user_id },
+        data: { passwordHash, passwordSetupAdminId: null },
+      });
+      await tx.password_resets.updateMany({
+        where: { user_id, used_at: null },
+        data: { used_at: new Date() },
+      });
+      await tx.refresh_sessions.updateMany({
+        where: { user_id },
+        data: { revoked_at: new Date() },
+      });
       return true;
     });
   }
@@ -94,65 +105,70 @@ export class AuthRepository {
     tokenHash: string,
     expiresAt?: Date,
   ): Promise<PanelSession> {
-    const rows: PanelSession[] = await this.database.query(
-      `INSERT INTO refresh_sessions (user_id, family_id, token_hash, expires_at)
-       VALUES ($1, $2, $3, COALESCE($4::timestamptz, now() + interval '90 months'))
-       RETURNING *`,
-      [userId, familyId, tokenHash, expiresAt ?? null],
-    );
-    return rows[0];
+    if (!expiresAt) {
+      expiresAt = new Date();
+      const day = expiresAt.getUTCDate();
+      expiresAt.setUTCMonth(expiresAt.getUTCMonth() + 91, 0);
+      expiresAt.setUTCDate(Math.min(day, expiresAt.getUTCDate()));
+    }
+    return this.database.refresh_sessions.create({
+      data: {
+        user_id: userId,
+        family_id: familyId,
+        token_hash: tokenHash,
+        expires_at: expiresAt,
+      },
+    });
   }
 
   async findSession(id: string): Promise<PanelSession | undefined> {
-    const rows: PanelSession[] = await this.database.query(
-      'SELECT * FROM refresh_sessions WHERE id = $1',
-      [id],
+    return (
+      (await this.database.refresh_sessions.findUnique({ where: { id } })) ??
+      undefined
     );
-    return rows[0];
   }
 
   async revokeUser(userId: string): Promise<void> {
-    await this.database.query(
-      'UPDATE refresh_sessions SET revoked_at = now(), updated_at = now() WHERE user_id = $1 AND revoked_at IS NULL',
-      [userId],
-    );
+    await this.database.refresh_sessions.updateMany({
+      where: { user_id: userId, revoked_at: null },
+      data: { revoked_at: new Date() },
+    });
   }
 
   async revokeSession(id: string): Promise<void> {
-    await this.database.query(
-      'UPDATE refresh_sessions SET revoked_at = now(), updated_at = now() WHERE id = $1',
-      [id],
-    );
+    await this.database.refresh_sessions.updateMany({
+      where: { id },
+      data: { revoked_at: new Date() },
+    });
   }
 
   async rotate(
     tokenHash: string,
     nextHash: string,
   ): Promise<{ session?: PanelSession; replay: boolean }> {
-    return this.database.transaction(async (manager) => {
-      const rows: PanelSession[] = await manager.query(
-        'SELECT * FROM refresh_sessions WHERE token_hash = $1 FOR UPDATE',
-        [tokenHash],
-      );
-      const previous = rows[0];
+    return serializable(this.database, async (tx) => {
+      const sessions = tx.refresh_sessions;
+      const previous = await sessions.findUnique({
+        where: { token_hash: tokenHash },
+      });
       if (!previous || previous.revoked_at || previous.expires_at <= new Date())
         return { replay: false };
+      const { user_id, family_id, expires_at } = previous;
       if (previous.consumed_at) {
-        await manager.query(
-          'UPDATE refresh_sessions SET revoked_at = now(), updated_at = now() WHERE family_id = $1',
-          [previous.family_id],
-        );
+        await sessions.updateMany({
+          where: { family_id },
+          data: { revoked_at: new Date() },
+        });
         return { replay: true };
       }
-      await manager.query(
-        'UPDATE refresh_sessions SET consumed_at = now(), updated_at = now() WHERE id = $1',
-        [previous.id],
-      );
-      const next: PanelSession[] = await manager.query(
-        'INSERT INTO refresh_sessions (user_id,family_id,token_hash,expires_at) VALUES ($1,$2,$3,$4) RETURNING *',
-        [previous.user_id, previous.family_id, nextHash, previous.expires_at],
-      );
-      return { session: next[0], replay: false };
+      await sessions.update({
+        where: { id: previous.id },
+        data: { consumed_at: new Date() },
+      });
+      const session = await sessions.create({
+        data: { user_id, family_id, expires_at, token_hash: nextHash },
+      });
+      return { session, replay: false };
     });
   }
 }

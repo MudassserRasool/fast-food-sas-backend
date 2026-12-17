@@ -1,3 +1,4 @@
+import { retryWriteConflict } from '../../core/database/transaction-context';
 import {
   BadRequestException,
   ConflictException,
@@ -141,71 +142,77 @@ export class ProductImportService {
       ? await this.storage.read(batch.zipPath)
       : Buffer.alloc(0);
     const images = batch.zipPath ? readZip(zip) : new Map<string, Buffer>();
-    const written: string[] = [];
-    try {
-      return await this.repository.commit(
-        shopId,
-        id,
-        this.sourceHash(csv, zip),
-        async (locked, context) => {
-          const imported: {
-            row: number;
-            productId: string;
-            warnings: string[];
-          }[] = [];
-          const skipped = (locked.validatedRows ?? []).filter(
-            (row) => row.errors.length > 0,
-          );
-          for (const row of locked.validatedRows ?? []) {
-            if (row.errors.length) continue;
-            const productId = row.productId ?? randomUUID();
-            const paths: string[] = [];
-            for (const filename of row.images) {
-              const bytes = images.get(filename);
-              if (!bytes) continue;
-              const png = bytes
-                .subarray(0, 8)
-                .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-              const jpeg =
-                bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
-              if (!png && !jpeg)
-                throw new BadRequestException(
-                  'Invalid image signature: ' + filename,
-                );
-              const path = await this.storage.write({
-                ownerId: shopId,
-                resourceId: productId,
-                visibility: StorageVisibility.Public,
-                extension: png ? 'png' : 'jpg',
-                bytes,
-              });
-              written.push(path);
-              paths.push(path);
-            }
-            await this.products.importProduct(
-              shopId,
-              productId,
-              row.category,
-              {
-                name: row.name,
-                description: row.description,
-                priceMinor: row.priceMinor,
-                prepTimeMinutes: row.prepTimeMinutes,
-                isOutOfStock: row.isOutOfStock,
-              },
-              paths,
-              context,
-              Boolean(row.productId),
+    return retryWriteConflict(async () => {
+      const written: string[] = [];
+      try {
+        return await this.repository.commit(
+          shopId,
+          id,
+          this.sourceHash(csv, zip),
+          async (locked, context) => {
+            const imported: {
+              row: number;
+              productId: string;
+              warnings: string[];
+            }[] = [];
+            const skipped = (locked.validatedRows ?? []).filter(
+              (row) => row.errors.length > 0,
             );
-            imported.push({ row: row.row, productId, warnings: row.warnings });
-          }
-          return { imported, skipped };
-        },
-      );
-    } catch (error) {
-      await Promise.all(written.map((path) => this.storage.remove(path)));
-      throw error;
-    }
+            for (const row of locked.validatedRows ?? []) {
+              if (row.errors.length) continue;
+              const productId = row.productId ?? randomUUID();
+              const paths: string[] = [];
+              for (const filename of row.images) {
+                const bytes = images.get(filename);
+                if (!bytes) continue;
+                const png = bytes
+                  .subarray(0, 8)
+                  .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+                const jpeg =
+                  bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+                if (!png && !jpeg)
+                  throw new BadRequestException(
+                    'Invalid image signature: ' + filename,
+                  );
+                const path = await this.storage.write({
+                  ownerId: shopId,
+                  resourceId: productId,
+                  visibility: StorageVisibility.Public,
+                  extension: png ? 'png' : 'jpg',
+                  bytes,
+                });
+                written.push(path);
+                paths.push(path);
+              }
+              await this.products.importProduct(
+                shopId,
+                productId,
+                row.category,
+                {
+                  name: row.name,
+                  description: row.description,
+                  priceMinor: row.priceMinor,
+                  prepTimeMinutes: row.prepTimeMinutes,
+                  isOutOfStock: row.isOutOfStock,
+                },
+                paths,
+                context,
+                Boolean(row.productId),
+              );
+              imported.push({
+                row: row.row,
+                productId,
+                warnings: row.warnings,
+              });
+            }
+            return { imported, skipped };
+          },
+        );
+      } catch (error) {
+        await Promise.all(written.map((path) => this.storage.remove(path)));
+        throw error;
+      }
+    });
   }
 
   sourceHash(csv: Buffer, zip: Buffer) {

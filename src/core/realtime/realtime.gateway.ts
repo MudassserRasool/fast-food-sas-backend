@@ -9,7 +9,7 @@ import {
 } from '@nestjs/websockets';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
-import { DataSource } from 'typeorm';
+import { PrismaClient } from '@prisma/client';
 
 export type RealtimeEventName =
   | 'order.created'
@@ -63,7 +63,7 @@ export class RealtimeGateway
 
   constructor(
     private readonly config: ConfigService,
-    private readonly database: DataSource,
+    private readonly database: PrismaClient,
   ) {
     this.secret = config.getOrThrow<string>('JWT_SECRET');
   }
@@ -116,15 +116,16 @@ export class RealtimeGateway
     if (identity.kind === 'guest')
       return { joined: identity.orderId === input.orderId };
     if (!identity.shopId) return { joined: false };
-    const rows = await this.database.query<{ id: string }[]>(
-      identity.kind === 'customer'
-        ? 'SELECT id FROM orders WHERE id=$1 AND shop_id=$2 AND customer_id=$3'
-        : 'SELECT id FROM orders WHERE id=$1 AND shop_id=$2',
-      identity.kind === 'customer'
-        ? [input.orderId, identity.shopId, identity.principalId]
-        : [input.orderId, identity.shopId],
-    );
-    if (!rows[0]) return { joined: false };
+    const order = await this.database.orders.findFirst({
+      where: {
+        id: input.orderId,
+        shop_id: identity.shopId,
+        customer_id:
+          identity.kind === 'customer' ? identity.principalId : undefined,
+      },
+      select: { id: true },
+    });
+    if (!order) return { joined: false };
     if (identity.kind === 'customer')
       await client.join(this.orderRoom(input.orderId));
     return { joined: true };
@@ -176,18 +177,23 @@ export class RealtimeGateway
     const guestOrderId = auth.orderId;
     if (typeof guestToken === 'string' && typeof guestOrderId === 'string') {
       const tokenHash = createHash('sha256').update(guestToken).digest('hex');
-      const rows = await this.database.query<{ id: string; shop_id: string }[]>(
-        'SELECT id,shop_id FROM orders WHERE id=$1 AND guest_token_hash=$2 AND guest_token_revoked_at IS NULL AND guest_token_expires_at>now()',
-        [guestOrderId, tokenHash],
-      );
-      if (rows[0])
+      const order = await this.database.orders.findFirst({
+        where: {
+          id: guestOrderId,
+          guest_token_hash: tokenHash,
+          guest_token_revoked_at: null,
+          guest_token_expires_at: { gt: new Date() },
+        },
+        select: { id: true, shop_id: true },
+      });
+      if (order)
         return {
           kind: 'guest',
-          principalId: rows[0].id,
+          principalId: order.id,
           sessionId: null,
-          shopId: rows[0].shop_id,
+          shopId: order.shop_id,
           role: null,
-          orderId: rows[0].id,
+          orderId: order.id,
         };
       throw new Error('Invalid guest credential');
     }
@@ -203,22 +209,33 @@ export class RealtimeGateway
   private async authenticatePanel(claims: JwtPayload): Promise<SocketIdentity> {
     if (typeof claims.sub !== 'string' || typeof claims.sid !== 'string')
       throw new Error('Invalid panel session');
-    const rows = await this.database.query<
-      {
-        user_id: string;
-        session_id: string;
-        role: string;
-        shop_id: string | null;
-        shop_status: string | null;
-      }[]
-    >(
-      `SELECT u.id AS user_id,rs.id AS session_id,u.role,u.shop_id,s.status AS shop_status
-       FROM refresh_sessions rs JOIN users u ON u.id=rs.user_id
-       LEFT JOIN shops s ON s.id=u.shop_id
-       WHERE rs.id=$1 AND rs.user_id=$2 AND rs.revoked_at IS NULL AND rs.expires_at>now() AND u.status='active'`,
-      [claims.sid, claims.sub],
-    );
-    const row = rows[0];
+    const session = await this.database.refresh_sessions.findFirst({
+      where: {
+        id: claims.sid,
+        user_id: claims.sub,
+        revoked_at: null,
+        expires_at: { gt: new Date() },
+        users: { status: 'active' },
+      },
+      select: {
+        id: true,
+        user_id: true,
+        users: {
+          select: {
+            role: true,
+            shopId: true,
+            shops: { select: { status: true } },
+          },
+        },
+      },
+    });
+    const row = session && {
+      user_id: session.user_id,
+      session_id: session.id,
+      role: session.users.role,
+      shop_id: session.users.shopId,
+      shop_status: session.users.shops?.status,
+    };
     if (!row || (row.role === 'shopkeeper' && row.shop_status !== 'approved'))
       throw new Error('Panel session is revoked or unavailable');
     return {
@@ -240,21 +257,22 @@ export class RealtimeGateway
       typeof claims.shopId !== 'string'
     )
       throw new Error('Invalid customer session');
-    const rows = await this.database.query<
-      { customer_id: string; session_id: string; shop_id: string }[]
-    >(
-      `SELECT cs.customer_id,cs.id AS session_id,cs.shop_id
-       FROM customer_sessions cs JOIN customers c ON c.id=cs.customer_id AND c.shop_id=cs.shop_id
-       WHERE cs.id=$1 AND cs.customer_id=$2 AND cs.shop_id=$3 AND cs.revoked_at IS NULL
-         AND cs.expires_at>now() AND c.deleted_at IS NULL`,
-      [claims.sid, claims.sub, claims.shopId],
-    );
-    const row = rows[0];
+    const row = await this.database.customer_sessions.findFirst({
+      where: {
+        id: claims.sid,
+        customer_id: claims.sub,
+        shop_id: claims.shopId,
+        revoked_at: null,
+        expires_at: { gt: new Date() },
+        customers: { deletedAt: null },
+      },
+      select: { customer_id: true, id: true, shop_id: true },
+    });
     if (!row) throw new Error('Customer session is revoked or unavailable');
     return {
       kind: 'customer',
       principalId: row.customer_id,
-      sessionId: row.session_id,
+      sessionId: row.id,
       shopId: row.shop_id,
       role: 'customer',
       orderId: null,

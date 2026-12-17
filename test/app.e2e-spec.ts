@@ -1,7 +1,8 @@
+import { openTestDatabase } from './reset-database';
 import type { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import request from 'supertest';
-import { DataSource } from 'typeorm';
+import { PrismaClient } from '@prisma/client';
 import { configureApp } from '../src/config/configure-app';
 import { AppModule } from '../src/app.module';
 import type { Server } from 'node:http';
@@ -15,6 +16,8 @@ describe('Foundation HTTP', () => {
     });
     configureApp(app);
     await app.init();
+    const database = await openTestDatabase();
+    await database.destroy();
   });
 
   afterAll(async () => {
@@ -67,7 +70,7 @@ describe('Foundation HTTP', () => {
 
   it('returns a request ID when PostgreSQL cannot answer', async () => {
     const query = jest
-      .spyOn(app.get(DataSource), 'query')
+      .spyOn(app.get(PrismaClient).foundation, 'findFirst')
       .mockRejectedValueOnce(new Error('connection lost'));
     try {
       await request(app.getHttpServer() as Server)

@@ -1,50 +1,46 @@
+import { serializable } from '../../core/database/transaction-context';
 import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
-import { Tone } from './entities/tone.entity';
+import { PrismaClient } from '@prisma/client';
 
 @Injectable()
 export class ToneRepository {
-  constructor(private readonly database: DataSource) {}
+  constructor(private readonly database: PrismaClient) {}
 
   list() {
-    return this.database.getRepository(Tone).find({ order: { name: 'ASC' } });
+    return this.database.tones.findMany({ orderBy: { name: 'asc' } });
   }
 
   find(id: string) {
-    return this.database.getRepository(Tone).findOneBy({ id });
+    return this.database.tones.findUnique({ where: { id } });
   }
 
   create(name: string, filePath: string) {
-    return this.database.getRepository(Tone).save({ name, filePath });
+    return this.database.tones.create({ data: { name, filePath } });
   }
 
   async rename(id: string, name: string) {
-    await this.database.getRepository(Tone).update(id, { name });
-    return this.find(id);
+    return this.database.tones.update({ where: { id }, data: { name } });
   }
 
   async deleteWithReplacement(
     id: string,
     replacementId?: string,
   ): Promise<boolean> {
-    return this.database.transaction(async (manager) => {
-      await manager.query('LOCK TABLE tones IN SHARE ROW EXCLUSIVE MODE');
-      if (replacementId) {
-        const replacement = await manager
-          .getRepository(Tone)
-          .findOneBy({ id: replacementId });
-        if (!replacement || replacementId === id) return false;
-      }
-      const usage: { count: string }[] = await manager.query(
-        'SELECT count(*) FROM shops WHERE notification_tone_id = $1',
-        [id],
-      );
-      if (Number(usage[0].count) > 0 && !replacementId) return false;
-      await manager.query(
-        'UPDATE shops SET notification_tone_id = $1, updated_at = now() WHERE notification_tone_id = $2',
-        [replacementId ?? null, id],
-      );
-      await manager.getRepository(Tone).delete(id);
+    return serializable(this.database, async (tx) => {
+      if (
+        replacementId &&
+        (replacementId === id ||
+          !(await tx.tones.findUnique({ where: { id: replacementId } })))
+      )
+        return false;
+      const where = { notificationToneId: id };
+      if (!replacementId && (await tx.shops.count({ where }))) return false;
+      if (replacementId)
+        await tx.shops.updateMany({
+          where,
+          data: { notificationToneId: replacementId },
+        });
+      await tx.tones.deleteMany({ where: { id } });
       return true;
     });
   }

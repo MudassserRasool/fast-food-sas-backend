@@ -8,7 +8,7 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/config/configure-app';
-import { resetTestDatabase } from './reset-database';
+import { openTestDatabase, resetTestDatabase } from './reset-database';
 
 function connect(url: string, auth: Record<string, unknown>) {
   const socket = io(`${url}/realtime`, {
@@ -54,8 +54,7 @@ describe('Realtime events HTTP/socket integration', () => {
     });
     configureApp(app);
     await app.init();
-    database = app.get(DataSource);
-    await database.runMigrations();
+    database = await openTestDatabase();
     await database.query(
       "INSERT INTO shops (id,slug,name,owner_name,status) VALUES ($1,'realtime-one','Realtime One','Owner','approved'),($2,'realtime-two','Realtime Two','Owner','approved')",
       [shopId, otherShopId],
@@ -104,6 +103,7 @@ describe('Realtime events HTTP/socket integration', () => {
     otherShopSocket?.disconnect();
     guestSocket?.disconnect();
     await resetTestDatabase(database);
+    await database.destroy();
     await app.close();
   });
 

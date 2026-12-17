@@ -16,7 +16,13 @@ import { OrderStatus, PaymentMethod, PaymentStatus } from './order.constants';
 import type { TransactionContext } from '../../core/database/transaction-context';
 
 describe('OrderService', () => {
-  let repository: jest.Mocked<OrderRepository>;
+  type OrderRead = 'orderById' | 'getOrder';
+  type RepositoryFixture = Omit<OrderRepository, OrderRead> & {
+    [K in OrderRead]: (
+      ...args: Parameters<OrderRepository[K]>
+    ) => Promise<Partial<import('@prisma/client').orders> | null>;
+  };
+  let repository: jest.Mocked<RepositoryFixture>;
   let customers: jest.Mocked<CustomerService>;
   let blocked: jest.Mocked<BlockedNumberService>;
   let service: OrderService;
@@ -90,7 +96,7 @@ describe('OrderService', () => {
         .fn()
         .mockResolvedValue({ id: 'upload', expires_at: new Date() }),
       toneForShop: jest.fn().mockResolvedValue(null),
-    } as unknown as jest.Mocked<OrderRepository>;
+    } as unknown as jest.Mocked<RepositoryFixture>;
     customers = {
       recordOrderCustomer: jest.fn(),
     } as unknown as jest.Mocked<CustomerService>;
@@ -98,7 +104,7 @@ describe('OrderService', () => {
       assertNotBlocked: jest.fn(),
     } as unknown as jest.Mocked<BlockedNumberService>;
     service = new OrderService(
-      repository,
+      repository as unknown as OrderRepository,
       customers,
       blocked,
       { remove: jest.fn() } as unknown as StorageService,
@@ -264,6 +270,7 @@ describe('OrderService', () => {
       id: shopId,
       status: 'suspended',
       whatsapp_number: null,
+      notification_tone_id: null,
     });
     await expect(
       service.checkout('shop', 'retry-key-123', {
@@ -277,6 +284,7 @@ describe('OrderService', () => {
       id: shopId,
       status: 'approved',
       whatsapp_number: null,
+      notification_tone_id: null,
     });
     await expect(
       service.checkout('shop', 'retry-key-123', {
@@ -349,7 +357,7 @@ describe('OrderService', () => {
       items: [],
       paymentProofs: [],
     });
-    repository.getOrder.mockResolvedValue(undefined);
+    repository.getOrder.mockResolvedValue(null);
     await expect(
       service.getShopOrder(shopId, 'missing'),
     ).rejects.toBeInstanceOf(NotFoundException);
@@ -429,7 +437,7 @@ describe('OrderService', () => {
         'user',
       ),
     ).rejects.toBeInstanceOf(ConflictException);
-    repository.getOrder.mockResolvedValueOnce(undefined);
+    repository.getOrder.mockResolvedValueOnce(null);
     await expect(
       service.transitionOrder(
         shopId,
@@ -562,7 +570,7 @@ describe('OrderService', () => {
     await expect(
       service.transitionPayment(shopId, 'order', 'confirm', 'user'),
     ).rejects.toBeInstanceOf(ConflictException);
-    repository.getOrder.mockResolvedValueOnce(undefined);
+    repository.getOrder.mockResolvedValueOnce(null);
     await expect(
       service.transitionPayment(shopId, 'order', 'not_received', 'user'),
     ).rejects.toBeInstanceOf(NotFoundException);
@@ -587,14 +595,14 @@ describe('OrderService', () => {
     await expect(
       service.revokeGuestAccess(shopId, 'order', 'user'),
     ).rejects.toBeInstanceOf(ConflictException);
-    repository.getOrder.mockResolvedValueOnce(undefined);
+    repository.getOrder.mockResolvedValueOnce(null);
     await expect(
       service.revokeGuestAccess(shopId, 'order', 'user'),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('validates guest status credentials and serves signed proof bytes', async () => {
-    repository.orderById.mockResolvedValueOnce(undefined);
+    repository.orderById.mockResolvedValueOnce(null);
     await expect(
       service.guestStatus('missing', 'token'),
     ).rejects.toBeInstanceOf(NotFoundException);
@@ -913,10 +921,10 @@ describe('OrderService', () => {
         id: 'item',
         product_id: null,
         name: 'Biryani',
-        unit_price_minor: '100',
+        unit_price_minor: 100,
         quantity: 2,
         prep_time_minutes: 15,
-        line_total_minor: '200',
+        line_total_minor: 200,
       },
     ]);
     repository.orderProofs.mockResolvedValue([

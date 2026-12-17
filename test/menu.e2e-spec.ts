@@ -7,7 +7,7 @@ import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/config/configure-app';
 import { AuthRepository } from '../src/modules/auth/auth.repository';
-import { resetTestDatabase } from './reset-database';
+import { openTestDatabase, resetTestDatabase } from './reset-database';
 import { StorageService } from '../src/core/storage/storage.service';
 
 describe('Menu HTTP', () => {
@@ -27,9 +27,7 @@ describe('Menu HTTP', () => {
     });
     configureApp(app);
     await app.init();
-    database = app.get(DataSource);
-    await resetTestDatabase(database);
-    await database.runMigrations();
+    database = await openTestDatabase(true);
     await database.query(
       "INSERT INTO shops (id,slug,name,owner_name,status) VALUES ($1,'menu-a','A','A','approved'),($2,'menu-b','B','B','approved')",
       [shopA, shopB],
@@ -60,6 +58,7 @@ describe('Menu HTTP', () => {
 
   afterAll(async () => {
     await resetTestDatabase(database);
+    await database.destroy();
     await app.close();
   });
 

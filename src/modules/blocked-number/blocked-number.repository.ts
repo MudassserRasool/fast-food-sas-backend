@@ -1,25 +1,28 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
-import { BlockedNumber } from './entities/blocked-number.entity';
+import { PrismaClient } from '@prisma/client';
 import type { TransactionContext } from '../../core/database/transaction-context';
 
 @Injectable()
 export class BlockedNumberRepository {
-  constructor(private readonly database: DataSource) {}
+  constructor(private readonly database: PrismaClient) {}
 
   find(shopId: string, phoneE164: string, context?: TransactionContext) {
-    return (context?.manager ?? this.database.manager)
-      .getRepository(BlockedNumber)
-      .findOneBy({ shopId, phoneE164 });
+    return (context?.manager ?? this.database).blocked_numbers.findFirst({
+      where: { shopId, phoneE164 },
+    });
   }
 
   list(shopId: string, page: number, limit: number) {
-    return this.database.getRepository(BlockedNumber).findAndCount({
-      where: { shopId },
-      order: { blockedAt: 'DESC' },
-      skip: (page - 1) * limit,
-      take: limit,
-    });
+    const where = { shopId };
+    return Promise.all([
+      this.database.blocked_numbers.findMany({
+        where,
+        orderBy: { blockedAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      this.database.blocked_numbers.count({ where }),
+    ]);
   }
 
   async block(
@@ -28,18 +31,18 @@ export class BlockedNumberRepository {
     reason: string,
     blockedByUserId: string,
   ) {
-    await this.database
-      .getRepository(BlockedNumber)
-      .upsert(
-        { shopId, phoneE164, reason, blockedByUserId, blockedAt: new Date() },
-        ['shopId', 'phoneE164'],
-      );
-    return this.find(shopId, phoneE164);
+    const key = { shopId, phoneE164 };
+    const data = { reason, blockedByUserId, blockedAt: new Date() };
+    return this.database.blocked_numbers.upsert({
+      where: { shopId_phoneE164: key },
+      create: { ...key, ...data },
+      update: data,
+    });
   }
 
   async unblock(shopId: string, phoneE164: string) {
-    await this.database
-      .getRepository(BlockedNumber)
-      .delete({ shopId, phoneE164 });
+    await this.database.blocked_numbers.deleteMany({
+      where: { shopId, phoneE164 },
+    });
   }
 }

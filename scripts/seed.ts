@@ -1,72 +1,196 @@
-import { DataSource } from 'typeorm';
-import { databaseOptions } from '../src/core/database/database-options';
+import { PrismaClient } from '@prisma/client';
 
 export async function seed() {
   const url = URL.parse(process.env.DATABASE_URL ?? '');
   if (!url || !['/food_dev', '/food_test'].includes(url.pathname)) {
     throw new Error('Fixtures require a food_dev or food_test database');
   }
-  const database = await new DataSource(
-    databaseOptions(process.env),
-  ).initialize();
+  const database = new PrismaClient();
   try {
-    await database.transaction(async (manager) => {
-      await manager.query(`
-        INSERT INTO tones (id, name, file_path)
-        VALUES ('00000000-0000-4000-8000-000000000001', 'Fixture chime', 'fixtures/chime.wav')
-        ON CONFLICT (id) DO NOTHING;
-        INSERT INTO platform_settings (id, default_suspension_mode)
-        VALUES ('00000000-0000-4000-8000-000000000002', 'block_checkout')
-        ON CONFLICT (singleton) DO NOTHING;
-        INSERT INTO shops (id, slug, name, owner_name, status, suspension_reason, suspended_at, notification_tone_id)
-        VALUES
-          ('00000000-0000-4000-8000-000000000011', 'fixture-approved', 'Fixture Approved', 'Fixture Owner', 'approved', NULL, NULL, '00000000-0000-4000-8000-000000000001'),
-          ('00000000-0000-4000-8000-000000000012', 'fixture-pending', 'Fixture Pending', 'Fixture Owner', 'pending', NULL, NULL, NULL),
-          ('00000000-0000-4000-8000-000000000013', 'fixture-suspended', 'Fixture Suspended', 'Fixture Owner', 'suspended', 'Fixture suspension', '2026-12-15T00:00:00Z', NULL)
-        ON CONFLICT (id) DO NOTHING;
-        INSERT INTO users (id, email, password_hash, role, shop_id, status)
-        VALUES
-          ('00000000-0000-4000-8000-000000000021', 'admin@fixture.invalid', 'fixture-disabled', 'super_admin', NULL, 'disabled'),
-          ('00000000-0000-4000-8000-000000000022', 'shopkeeper@fixture.invalid', 'fixture-disabled', 'shopkeeper', '00000000-0000-4000-8000-000000000011', 'disabled')
-        ON CONFLICT (id) DO NOTHING;
-        INSERT INTO customers (id, shop_id, name, phone_e164)
-        VALUES ('00000000-0000-4000-8000-000000000031', '00000000-0000-4000-8000-000000000011', 'Fixture Customer', '+12025550101')
-        ON CONFLICT (id) DO NOTHING;
-        INSERT INTO blocked_numbers (id, shop_id, phone_e164, reason, blocked_by_user_id)
-        VALUES ('00000000-0000-4000-8000-000000000041', '00000000-0000-4000-8000-000000000011', '+12025550102', 'Fixture block', '00000000-0000-4000-8000-000000000022')
-        ON CONFLICT (id) DO NOTHING;
-        INSERT INTO categories (id, shop_id, name)
-        VALUES ('00000000-0000-4000-8000-000000000051', '00000000-0000-4000-8000-000000000011', 'Fixture Menu')
-        ON CONFLICT (id) DO NOTHING;
-        INSERT INTO products (id, shop_id, category_id, name, price_minor, prep_time_minutes)
-        VALUES ('00000000-0000-4000-8000-000000000061', '00000000-0000-4000-8000-000000000011', '00000000-0000-4000-8000-000000000051', 'Fixture Burger', 35000, 20)
-        ON CONFLICT (id) DO NOTHING;
-        INSERT INTO orders (
-          id, shop_id, order_number, customer_id, customer_name, customer_phone, payment_method, status,
-          rejection_reason, subtotal_minor, total_minor, estimated_minutes_auto, estimated_minutes_effective,
-          accepted_at, completed_at, rejected_at
-        )
-        SELECT
-          ('00000000-0000-4000-8000-00000000007' || fixture.n)::uuid,
-          c.shop_id, 'FIXTURE-' || fixture.n, c.id, c.name, c.phone_e164, 'cod', fixture.status,
-          CASE WHEN fixture.status = 'rejected' THEN 'Fixture rejection' END,
-          35000, 35000, 20, 20,
-          CASE WHEN fixture.status IN ('in_progress', 'done') THEN '2026-12-15T00:10:00Z'::timestamptz END,
-          CASE WHEN fixture.status = 'done' THEN '2026-12-15T00:30:00Z'::timestamptz END,
-          CASE WHEN fixture.status = 'rejected' THEN '2026-12-15T00:15:00Z'::timestamptz END
-        FROM customers c CROSS JOIN (VALUES (1, 'pending'), (2, 'in_progress'), (3, 'done'), (4, 'rejected')) fixture(n, status)
-        WHERE c.id = '00000000-0000-4000-8000-000000000031'
-        ON CONFLICT (id) DO NOTHING;
-        INSERT INTO order_items (id, shop_id, order_id, product_id, name, unit_price_minor, quantity, prep_time_minutes, line_total_minor)
-        SELECT replace(o.id::text, '00000000007', '00000000008')::uuid, o.shop_id, o.id, p.id, p.name, p.price_minor, 1, p.prep_time_minutes, p.price_minor
-        FROM orders o JOIN products p ON p.shop_id = o.shop_id
-        WHERE o.id BETWEEN '00000000-0000-4000-8000-000000000071' AND '00000000-0000-4000-8000-000000000074'
-          AND p.id = '00000000-0000-4000-8000-000000000061'
-        ON CONFLICT (id) DO NOTHING;
-      `);
+    await database.$transaction(async (manager) => {
+      await manager.tones.createMany({
+        data: [
+          {
+            id: '00000000-0000-4000-8000-000000000001',
+            name: 'Fixture chime',
+            filePath: 'fixtures/chime.wav',
+          },
+        ],
+        skipDuplicates: true,
+      });
+      await manager.platform_settings.createMany({
+        data: [
+          {
+            id: '00000000-0000-4000-8000-000000000002',
+            defaultSuspensionMode: 'block_checkout',
+          },
+        ],
+        skipDuplicates: true,
+      });
+      await manager.shops.createMany({
+        data: [
+          {
+            id: '00000000-0000-4000-8000-000000000011',
+            slug: 'fixture-approved',
+            name: 'Fixture Approved',
+            ownerName: 'Fixture Owner',
+            status: 'approved',
+            suspensionReason: null,
+            suspendedAt: null,
+            notificationToneId: '00000000-0000-4000-8000-000000000001',
+          },
+          {
+            id: '00000000-0000-4000-8000-000000000012',
+            slug: 'fixture-pending',
+            name: 'Fixture Pending',
+            ownerName: 'Fixture Owner',
+            status: 'pending',
+            suspensionReason: null,
+            suspendedAt: null,
+            notificationToneId: null,
+          },
+          {
+            id: '00000000-0000-4000-8000-000000000013',
+            slug: 'fixture-suspended',
+            name: 'Fixture Suspended',
+            ownerName: 'Fixture Owner',
+            status: 'suspended',
+            suspensionReason: 'Fixture suspension',
+            suspendedAt: '2026-12-15T00:00:00Z',
+            notificationToneId: null,
+          },
+        ],
+        skipDuplicates: true,
+      });
+      await manager.users.createMany({
+        data: [
+          {
+            id: '00000000-0000-4000-8000-000000000021',
+            email: 'admin@fixture.invalid',
+            passwordHash: 'fixture-disabled',
+            role: 'super_admin',
+            shopId: null,
+            status: 'disabled',
+          },
+          {
+            id: '00000000-0000-4000-8000-000000000022',
+            email: 'shopkeeper@fixture.invalid',
+            passwordHash: 'fixture-disabled',
+            role: 'shopkeeper',
+            shopId: '00000000-0000-4000-8000-000000000011',
+            status: 'disabled',
+          },
+        ],
+        skipDuplicates: true,
+      });
+      await manager.customers.createMany({
+        data: [
+          {
+            id: '00000000-0000-4000-8000-000000000031',
+            shopId: '00000000-0000-4000-8000-000000000011',
+            name: 'Fixture Customer',
+            phoneE164: '+12025550101',
+          },
+        ],
+        skipDuplicates: true,
+      });
+      await manager.blocked_numbers.createMany({
+        data: [
+          {
+            id: '00000000-0000-4000-8000-000000000041',
+            shopId: '00000000-0000-4000-8000-000000000011',
+            phoneE164: '+12025550102',
+            reason: 'Fixture block',
+            blockedByUserId: '00000000-0000-4000-8000-000000000022',
+          },
+        ],
+        skipDuplicates: true,
+      });
+      await manager.categories.createMany({
+        data: [
+          {
+            id: '00000000-0000-4000-8000-000000000051',
+            shopId: '00000000-0000-4000-8000-000000000011',
+            name: 'Fixture Menu',
+          },
+        ],
+        skipDuplicates: true,
+      });
+      await manager.products.createMany({
+        data: [
+          {
+            id: '00000000-0000-4000-8000-000000000061',
+            shopId: '00000000-0000-4000-8000-000000000011',
+            categoryId: '00000000-0000-4000-8000-000000000051',
+            name: 'Fixture Burger',
+            priceMinor: 35000,
+            prepTimeMinutes: 20,
+          },
+        ],
+        skipDuplicates: true,
+      });
+      const customer = await manager.customers.findUniqueOrThrow({
+        where: { id: '00000000-0000-4000-8000-000000000031' },
+      });
+      const product = await manager.products.findUniqueOrThrow({
+        where: {
+          id: '00000000-0000-4000-8000-000000000061',
+          shopId: customer.shopId,
+        },
+      });
+      for (const [index, status] of [
+        'pending',
+        'in_progress',
+        'done',
+        'rejected',
+      ].entries()) {
+        const number = index + 1;
+        const order_id = '00000000-0000-4000-8000-00000000007' + number;
+        const shop_id = customer.shopId;
+        await manager.orders.createMany({
+          skipDuplicates: true,
+          data: {
+            id: order_id,
+            shop_id,
+            order_number: 'FIXTURE-' + number,
+            customer_id: customer.id,
+            customer_name: customer.name,
+            customer_phone: customer.phoneE164,
+            payment_method: 'cod',
+            status,
+            rejection_reason:
+              status === 'rejected' ? 'Fixture rejection' : null,
+            subtotal_minor: 35000,
+            total_minor: 35000,
+            estimated_minutes_auto: 20,
+            estimated_minutes_effective: 20,
+            accepted_at: ['in_progress', 'done'].includes(status)
+              ? new Date('2026-12-15T00:10:00Z')
+              : null,
+            completed_at:
+              status === 'done' ? new Date('2026-12-15T00:30:00Z') : null,
+            rejected_at:
+              status === 'rejected' ? new Date('2026-12-15T00:15:00Z') : null,
+          },
+        });
+        await manager.order_items.createMany({
+          skipDuplicates: true,
+          data: {
+            id: '00000000-0000-4000-8000-00000000008' + number,
+            shop_id,
+            order_id,
+            product_id: product.id,
+            name: product.name,
+            unit_price_minor: product.priceMinor,
+            quantity: 1,
+            prep_time_minutes: product.prepTimeMinutes,
+            line_total_minor: product.priceMinor,
+          },
+        });
+      }
     });
   } finally {
-    await database.destroy();
+    await database.$disconnect();
   }
 }
 

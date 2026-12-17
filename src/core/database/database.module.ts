@@ -1,27 +1,24 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DataSource } from 'typeorm';
+import { PrismaClient } from '@prisma/client';
 import { DatabaseService } from './database.service';
-import { databaseOptions } from './database-options';
 
 @Module({
   providers: [
     {
-      provide: DataSource,
+      provide: PrismaClient,
       inject: [ConfigService],
-      useFactory: (config: ConfigService) =>
-        new DataSource(
-          databaseOptions({
-            DATABASE_URL: config.getOrThrow<string>('DATABASE_URL'),
-            OTP_ENCRYPTION_KEY: config.getOrThrow<string>('OTP_ENCRYPTION_KEY'),
-            IDEMPOTENCY_ENCRYPTION_KEY: config.getOrThrow<string>(
-              'IDEMPOTENCY_ENCRYPTION_KEY',
-            ),
-          }),
-        ).initialize(),
+      useFactory: async (config: ConfigService) => {
+        const client = new PrismaClient({
+          datasourceUrl: config.getOrThrow<string>('DATABASE_URL'),
+          transactionOptions: { timeout: 30000, maxWait: 5000 },
+        });
+        await client.$connect();
+        return client;
+      },
     },
     DatabaseService,
   ],
-  exports: [DatabaseService, DataSource],
+  exports: [DatabaseService, PrismaClient],
 })
 export class DatabaseModule {}

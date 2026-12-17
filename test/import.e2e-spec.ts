@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/config/configure-app';
 import { AuthRepository } from '../src/modules/auth/auth.repository';
-import { resetTestDatabase } from './reset-database';
+import { openTestDatabase, resetTestDatabase } from './reset-database';
 import { IMPORT_COLUMNS } from '../src/modules/product-import/import-parser';
 
 describe('Product import HTTP', () => {
@@ -34,9 +34,7 @@ describe('Product import HTTP', () => {
     });
     configureApp(app);
     await app.init();
-    database = app.get(DataSource);
-    await resetTestDatabase(database);
-    await database.runMigrations();
+    database = await openTestDatabase(true);
     await database.query(
       "INSERT INTO shops (id,slug,name,owner_name,status) VALUES ($1,'import-shop','Import','Owner','approved')",
       [shopId],
@@ -60,6 +58,7 @@ describe('Product import HTTP', () => {
 
   afterAll(async () => {
     await resetTestDatabase(database);
+    await database.destroy();
     await app.close();
     await rm(storagePath, { recursive: true, force: true });
     delete process.env.STORAGE_PATH;

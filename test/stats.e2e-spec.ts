@@ -7,7 +7,7 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/config/configure-app';
-import { resetTestDatabase } from './reset-database';
+import { openTestDatabase, resetTestDatabase } from './reset-database';
 
 describe('Dashboard statistics HTTP', () => {
   let app: INestApplication;
@@ -24,8 +24,7 @@ describe('Dashboard statistics HTTP', () => {
     });
     configureApp(app);
     await app.init();
-    database = app.get(DataSource);
-    await database.runMigrations();
+    database = await openTestDatabase();
     await database.query(
       "INSERT INTO shops (id,slug,name,owner_name,status) VALUES ($1,'stats-one','Stats One','Owner','approved'),($2,'stats-two','Stats Two','Owner','approved')",
       [firstShop, secondShop],
@@ -86,6 +85,7 @@ describe('Dashboard statistics HTTP', () => {
 
   afterAll(async () => {
     await resetTestDatabase(database);
+    await database.destroy();
     await app.close();
   });
 

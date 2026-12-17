@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/unbound-method */
 import { createHmac } from 'node:crypto';
 import type { ConfigService } from '@nestjs/config';
-import type { DataSource } from 'typeorm';
+import type { PrismaClient } from '@prisma/client';
 import type { Server, Socket } from 'socket.io';
 import { RealtimeGateway } from './realtime.gateway';
 
@@ -42,13 +42,18 @@ function socket(id: string, auth: Record<string, unknown>) {
 }
 
 describe('RealtimeGateway', () => {
-  let database: jest.Mocked<DataSource>;
+  let findFirst: jest.Mock;
   let gateway: RealtimeGateway;
   let emitted: jest.Mock;
   let server: Server;
 
   beforeEach(() => {
-    database = { query: jest.fn() } as unknown as jest.Mocked<DataSource>;
+    findFirst = jest.fn();
+    const database = {
+      orders: { findFirst },
+      customer_sessions: { findFirst },
+      refresh_sessions: { findFirst },
+    } as unknown as PrismaClient;
     gateway = new RealtimeGateway(
       {
         getOrThrow: jest.fn().mockReturnValue(secret),
@@ -73,15 +78,11 @@ describe('RealtimeGateway', () => {
   });
 
   it('authenticates panel sessions using the stored tenant and joins only that shop room', async () => {
-    database.query.mockResolvedValueOnce([
-      {
-        user_id: 'user',
-        session_id: 'session',
-        role: 'shopkeeper',
-        shop_id: shopId,
-        shop_status: 'approved',
-      },
-    ]);
+    findFirst.mockResolvedValueOnce({
+      user_id: 'user',
+      id: 'session',
+      users: { role: 'shopkeeper', shopId, shops: { status: 'approved' } },
+    });
     const client = socket('panel-1', { token: token() });
     await gateway.handleConnection(client);
     expect(client.join as jest.Mock).toHaveBeenCalledWith(`shop:${shopId}`);
@@ -96,7 +97,7 @@ describe('RealtimeGateway', () => {
     const invalid = socket('bad-token', { token: 'not-a-jwt' });
     await gateway.handleConnection(invalid);
     expect(invalid.disconnect as jest.Mock).toHaveBeenCalledWith(true);
-    database.query.mockResolvedValueOnce([]);
+    findFirst.mockResolvedValueOnce(null);
     const revoked = socket('revoked', { token: token() });
     await gateway.handleConnection(revoked);
     expect(revoked.disconnect as jest.Mock).toHaveBeenCalledWith(true);
@@ -108,13 +109,11 @@ describe('RealtimeGateway', () => {
   });
 
   it('authenticates shop-scoped customer sessions and authorizes only owned order watches', async () => {
-    database.query.mockResolvedValueOnce([
-      {
-        customer_id: 'customer',
-        session_id: 'customer-session',
-        shop_id: shopId,
-      },
-    ]);
+    findFirst.mockResolvedValueOnce({
+      customer_id: 'customer',
+      id: 'customer-session',
+      shop_id: shopId,
+    });
     const client = socket('customer-1', {
       token: token('food-saas-customer', {
         sub: 'customer',
@@ -124,19 +123,19 @@ describe('RealtimeGateway', () => {
     });
     await gateway.handleConnection(client);
     expect(client.join as jest.Mock).not.toHaveBeenCalledWith(`shop:${shopId}`);
-    database.query.mockResolvedValueOnce([{ id: 'order' }]);
+    findFirst.mockResolvedValueOnce({ id: 'order' });
     await expect(
       gateway.watchOrder(client, { orderId: 'order' }),
     ).resolves.toEqual({ joined: true });
     expect(client.join as jest.Mock).toHaveBeenCalledWith('order:order');
-    database.query.mockResolvedValueOnce([]);
+    findFirst.mockResolvedValueOnce(null);
     await expect(
       gateway.watchOrder(client, { orderId: 'other-shop-order' }),
     ).resolves.toEqual({ joined: false });
   });
 
   it('authenticates a guest order credential into only its order room', async () => {
-    database.query.mockResolvedValueOnce([{ id: 'order', shop_id: shopId }]);
+    findFirst.mockResolvedValueOnce({ id: 'order', shop_id: shopId });
     const client = socket('guest-1', {
       orderId: 'order',
       guestOrderToken: 'opaque-guest-token',
@@ -182,12 +181,10 @@ describe('RealtimeGateway', () => {
   });
 
   it('limits each authenticated principal to five simultaneous sockets', async () => {
-    database.query.mockResolvedValue({
+    findFirst.mockResolvedValue({
       user_id: 'user',
-      session_id: 'session',
-      role: 'shopkeeper',
-      shop_id: shopId,
-      shop_status: 'approved',
+      id: 'session',
+      users: { role: 'shopkeeper', shopId, shops: { status: 'approved' } },
     });
     const sockets = Array.from({ length: 6 }, (_, index) =>
       socket(`socket-${index}`, { token: token() }),

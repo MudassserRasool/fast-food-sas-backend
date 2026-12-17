@@ -375,7 +375,7 @@ describe('OtpService', () => {
       'locked',
       expect.any(Object),
     );
-    repo.reveal.mockResolvedValue(undefined);
+    repo.reveal.mockResolvedValue(null);
     await expect(service.reveal('shop', 'missing')).rejects.toThrow(
       'not found',
     );
@@ -452,9 +452,10 @@ describe('OtpService', () => {
     await expect(
       service.verify('shop', '03001234567', '123456'),
     ).rejects.toThrow('provider timeout');
-    expect(manager.query).toHaveBeenCalledWith(
-      expect.stringContaining("status='pending'"),
-      ['otp-1'],
+    expect(repo.updateStatus).toHaveBeenCalledWith(
+      'otp-1',
+      'pending',
+      expect.anything(),
     );
   });
 

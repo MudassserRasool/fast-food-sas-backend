@@ -15,7 +15,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { map, finalize } from 'rxjs';
-import { DataSource } from 'typeorm';
+import { PrismaClient } from '@prisma/client';
 
 type RequestWithId = Request & { requestId: string };
 const logger = new Logger('HTTP');
@@ -151,7 +151,7 @@ export function configureApp(
   errorTracking: ErrorTrackingHook = new StructuredErrorTrackingHook(),
 ) {
   app.use(helmet({ contentSecurityPolicy: false }));
-  const database = app.get(DataSource);
+  const database = app.get(PrismaClient);
   const configuredOrigins = new Set(
     (process.env.CORS_ALLOWED_ORIGINS ?? '')
       .split(',')
@@ -166,14 +166,17 @@ export function configureApp(
       return Promise.resolve(connectedDomainsCache.domains);
     }
     if (!connectedDomainsRefresh) {
-      connectedDomainsRefresh = database
-        .query<{ custom_domain: string }[]>(
-          `SELECT custom_domain FROM shops
-           WHERE custom_domain IS NOT NULL AND domain_status='connected'
-             AND deleted_at IS NULL`,
-        )
+      connectedDomainsRefresh = database.shops
+        .findMany({
+          where: {
+            customDomain: { not: null },
+            domainStatus: 'connected',
+            deletedAt: null,
+          },
+          select: { customDomain: true },
+        })
         .then((rows) => {
-          const domains = new Set(rows.map((row) => row.custom_domain));
+          const domains = new Set(rows.map((row) => row.customDomain!));
           connectedDomainsCache = {
             domains,
             expiresAt: Date.now() + 30_000,

@@ -63,8 +63,11 @@ describe('environment validation', () => {
         ...validEnvironment,
         CORS_ALLOWED_ORIGINS: 'https://app.example.com,http://localhost:3000',
         ENABLE_SCHEDULED_STOCK_RESET: 'false',
-      }).CORS_ALLOWED_ORIGINS,
-    ).toBe('https://app.example.com,http://localhost:3000');
+      }),
+    ).toHaveProperty(
+      'CORS_ALLOWED_ORIGINS',
+      'https://app.example.com,http://localhost:3000',
+    );
     expect(() =>
       validateApplicationEnvironment({
         ...validEnvironment,

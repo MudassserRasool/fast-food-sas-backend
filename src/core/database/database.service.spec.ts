@@ -1,22 +1,29 @@
-import { DataSource } from 'typeorm';
+import type { PrismaClient } from '@prisma/client';
 import { DatabaseService } from './database.service';
 
 describe('DatabaseService', () => {
-  const database = { query: jest.fn(), destroy: jest.fn() };
-  const service = new DatabaseService(database as unknown as DataSource);
+  const database = {
+    foundation: { findFirst: jest.fn() },
+    $disconnect: jest.fn(),
+  };
+  const service = new DatabaseService(database as unknown as PrismaClient);
 
   it('checks the connection', async () => {
     await service.check();
-    expect(database.query).toHaveBeenCalledWith('SELECT 1');
+    expect(database.foundation.findFirst).toHaveBeenCalledWith({
+      select: { id: true },
+    });
   });
 
   it('closes the connection on shutdown', async () => {
     await service.onApplicationShutdown();
-    expect(database.destroy).toHaveBeenCalledTimes(1);
+    expect(database.$disconnect).toHaveBeenCalledTimes(1);
   });
   it('bounds a stalled readiness check', async () => {
     jest.useFakeTimers();
-    database.query.mockImplementationOnce(() => new Promise(() => {}));
+    database.foundation.findFirst.mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
     try {
       const result = expect(service.check()).rejects.toThrow('timed out');
       await jest.advanceTimersByTimeAsync(1500);

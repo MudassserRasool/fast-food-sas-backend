@@ -1,17 +1,24 @@
-import type { EntityManager } from 'typeorm';
+import { PrismaClient, Prisma } from '@prisma/client';
 
 export interface TransactionContext {
-  manager: EntityManager;
+  manager: Prisma.TransactionClient;
   afterCommit?(callback: () => void | Promise<void>): void;
 }
 
 export async function runWithTransaction<T>(
-  database: import('typeorm').DataSource,
+  database: PrismaClient,
   work: (context: TransactionContext) => Promise<T>,
 ): Promise<T> {
-  const callbacks: (() => void | Promise<void>)[] = [];
-  const result = await database.transaction((manager) =>
-    work({ manager, afterCommit: (callback) => callbacks.push(callback) }),
+  const { result, callbacks } = await serializable(
+    database,
+    async (manager) => {
+      const callbacks: (() => void | Promise<void>)[] = [];
+      const result = await work({
+        manager,
+        afterCommit: (callback) => callbacks.push(callback),
+      });
+      return { result, callbacks };
+    },
   );
   for (const callback of callbacks) {
     try {
@@ -21,4 +28,34 @@ export async function runWithTransaction<T>(
     }
   }
   return result;
+}
+
+// Only retry database work. External effects belong in afterCommit.
+export async function serializable<T>(
+  database: PrismaClient,
+  work: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  return retryWriteConflict(() =>
+    database.$transaction(work, { isolationLevel: 'Serializable' }),
+  );
+}
+
+export async function retryWriteConflict<T>(
+  work: () => Promise<T>,
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await work();
+    } catch (error) {
+      if (
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        error.code !== 'P2034' ||
+        attempt >= 9
+      )
+        throw error;
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.random() * Math.min(1000, 25 * 2 ** attempt)),
+      );
+    }
+  }
 }

@@ -25,6 +25,14 @@
 
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
+## Database access
+
+The API and setup scripts use Prisma Client with PostgreSQL. Set `DATABASE_URL` before startup. `pnpm install` generates the client from `prisma/schema.prisma`. Run `pnpm exec prisma generate` after editing the schema.
+
+Existing TypeORM migrations in `src/core/database/migrations` own the database schema, including partial indexes and check constraints. Run `pnpm build` and `pnpm migration:run` to apply them. Keep the Prisma model mappings in sync with migration changes. Avoid `prisma db push` on these databases.
+
+For integration and end-to-end tests, set `TEST_DATABASE_URL` to a disposable PostgreSQL database named `food_test`. These suites reset its public schema. Run them separately.
+
 ## Project setup
 
 ```bash

@@ -1,4 +1,4 @@
-import { resetTestDatabase } from './reset-database';
+import { openTestDatabase, resetTestDatabase } from './reset-database';
 import { ToneRepository } from '../src/modules/tone/tone.repository';
 import type { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -21,8 +21,7 @@ describe('Shop state HTTP', () => {
     });
     configureApp(app);
     await app.init();
-    database = app.get(DataSource);
-    await database.runMigrations();
+    database = await openTestDatabase();
     await database.query(
       "INSERT INTO shops (id,slug,name,owner_name,status,custom_domain,domain_status) VALUES ($1,'state-shop','State Shop','Owner','approved','shop.fixture.invalid','connected')",
       [id],
@@ -34,6 +33,7 @@ describe('Shop state HTTP', () => {
 
   afterAll(async () => {
     await resetTestDatabase(database);
+    await database.destroy();
     await app.close();
   });
 

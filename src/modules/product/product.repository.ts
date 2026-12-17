@@ -1,47 +1,42 @@
+import { serializable } from '../../core/database/transaction-context';
 import type { TransactionContext } from '../../core/database/transaction-context';
-import { ProductImage } from './entities/product-image.entity';
 import { Injectable } from '@nestjs/common';
-import { DataSource, In } from 'typeorm';
-import { Product } from './entities/product.entity';
-import { Category } from '../category/entities/category.entity';
+import { PrismaClient, Prisma } from '@prisma/client';
 import { ListProductsDto } from './dto/list-products.dto';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 
 @Injectable()
 export class ProductRepository {
-  constructor(private readonly database: DataSource) {}
+  constructor(private readonly database: PrismaClient) {}
 
   list(shopId: string, input: ListProductsDto, publicMenu = false) {
-    const query = this.database
-      .getRepository(Product)
-      .createQueryBuilder('product')
-      .innerJoin(
-        Category,
-        'category',
-        'category.id = product.category_id AND category.shop_id = product.shop_id AND category.deleted_at IS NULL',
-      )
-      .where('product.shop_id = :shopId', { shopId });
-    if (publicMenu) query.andWhere('product.is_active = true');
-    if (input.categoryId)
-      query.andWhere('product.category_id = :categoryId', {
-        categoryId: input.categoryId,
-      });
-    if (input.search)
-      query.andWhere('product.name ILIKE :search', {
-        search: '%' + input.search + '%',
-      });
-    const sort = {
-      name: 'product.name',
-      price: 'product.price_minor',
-      newest: 'product.created_at',
-    }[input.sort];
-    return query
-      .orderBy(sort, input.sort === 'newest' ? 'DESC' : 'ASC')
-      .addOrderBy('product.id', 'ASC')
-      .skip((input.page - 1) * input.limit)
-      .take(input.limit)
-      .getManyAndCount();
+    const { page, limit } = input;
+    const sort: Prisma.productsOrderByWithRelationInput =
+      input.sort === 'newest'
+        ? { createdAt: 'desc' }
+        : input.sort === 'price'
+          ? { priceMinor: 'asc' }
+          : { name: 'asc' };
+    const where = {
+      shopId,
+      deletedAt: null,
+      categories: { deletedAt: null },
+      isActive: publicMenu ? true : undefined,
+      categoryId: input.categoryId,
+      name: input.search
+        ? { contains: input.search, mode: 'insensitive' as const }
+        : undefined,
+    };
+    return Promise.all([
+      this.database.products.findMany({
+        where,
+        orderBy: [sort, { id: 'asc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      this.database.products.count({ where }),
+    ]);
   }
 
   async importProduct(
@@ -52,23 +47,30 @@ export class ProductRepository {
     context: TransactionContext,
     mustExist = false,
   ) {
-    const repository = context.manager.getRepository(Product);
-    const existing = await repository.findOneBy({ id, shopId });
+    const repository = context.manager.products;
+    const existing = await repository.findFirst({
+      where: { id, shopId, deletedAt: null },
+    });
     if (mustExist && !existing)
       throw new Error('Product changed since validation. Validate again');
-    const duplicate = await repository
-      .createQueryBuilder('product')
-      .where(
-        'product.shop_id = :shopId AND lower(product.name) = lower(:name) AND product.id <> :id',
-        { shopId, name: input.name, id },
-      )
-      .getOne();
+    const duplicate = await repository.findFirst({
+      where: {
+        shopId,
+        deletedAt: null,
+        id: { not: id },
+        name: { equals: input.name, mode: 'insensitive' },
+      },
+    });
     if (duplicate)
       throw new Error('Catalog changed since validation. Validate again');
-    if (existing) await repository.update({ id, shopId }, input);
-    else await repository.insert({ ...input, id, shopId });
-    const imageRepository = context.manager.getRepository(ProductImage);
-    const images = await imageRepository.find({
+    if (existing)
+      await repository.update({
+        where: { id, shopId, deletedAt: null },
+        data: input,
+      });
+    else await repository.create({ data: { ...input, id, shopId } });
+    const imageRepository = context.manager.product_images;
+    const images = await imageRepository.findMany({
       where: { shopId, productId: id },
     });
     if (images.length + paths.length > 5)
@@ -77,12 +79,14 @@ export class ProductRepository {
       images.reduce((maximum, image) => Math.max(maximum, image.position), -1) +
       1;
     for (const filePath of paths) {
-      await imageRepository.insert({
-        shopId,
-        productId: id,
-        filePath,
-        position,
-        isMain: position === 0,
+      await imageRepository.create({
+        data: {
+          shopId,
+          productId: id,
+          filePath,
+          position,
+          isMain: position === 0,
+        },
       });
       position++;
     }
@@ -90,57 +94,62 @@ export class ProductRepository {
   }
 
   importCatalog(shopId: string) {
-    return this.database.getRepository(Product).find({ where: { shopId } });
+    return this.database.products.findMany({
+      where: { shopId, deletedAt: null },
+    });
   }
 
   find(shopId: string, id: string) {
-    return this.database.getRepository(Product).findOneBy({ id, shopId });
+    return this.database.products.findFirst({
+      where: { shopId, id, deletedAt: null },
+    });
   }
 
   create(shopId: string, input: CreateProductDto) {
-    return this.database.getRepository(Product).save({ ...input, shopId });
+    return this.database.products.create({ data: { ...input, shopId } });
   }
 
   async update(shopId: string, id: string, input: UpdateProductDto) {
-    await this.database.getRepository(Product).update({ id, shopId }, input);
+    await this.database.products.updateMany({
+      where: { shopId, id, deletedAt: null },
+      data: input,
+    });
     return this.find(shopId, id);
   }
 
   imageList(shopId: string, productIds: string[]) {
-    if (!productIds.length) return Promise.resolve([]);
-    return this.database.getRepository(ProductImage).find({
-      where: { shopId, productId: In(productIds) },
-      order: { position: 'ASC' },
+    return this.database.product_images.findMany({
+      where: { shopId, productId: { in: productIds } },
+      orderBy: { position: 'asc' },
     });
   }
 
   images(shopId: string, productId: string) {
-    return this.database
-      .getRepository(ProductImage)
-      .find({ where: { shopId, productId }, order: { position: 'ASC' } });
+    return this.imageList(shopId, [productId]);
   }
 
   async addImage(shopId: string, productId: string, filePath: string) {
-    return this.database.transaction(async (manager) => {
-      await manager.getRepository(Product).findOneOrFail({
-        where: { id: productId, shopId },
-        lock: { mode: 'pessimistic_write' },
+    return serializable(this.database, async (manager) => {
+      await manager.products.findFirstOrThrow({
+        where: { id: productId, shopId, deletedAt: null },
       });
-      const images = await manager
-        .getRepository(ProductImage)
-        .find({ where: { shopId, productId } });
+      const images = await manager.product_images.findMany({
+        where: { shopId, productId },
+      });
       if (images.length >= 5) return null;
       const position =
         images.reduce(
           (maximum, image) => Math.max(maximum, image.position),
           -1,
         ) + 1;
-      return manager.getRepository(ProductImage).save({
-        shopId,
-        productId,
-        filePath,
-        position,
-        isMain: images.length === 0,
+      return manager.product_images.create({
+        data: {
+          shopId,
+          productId,
+          filePath,
+          position,
+          isMain: images.length === 0,
+        },
       });
     });
   }
@@ -151,13 +160,14 @@ export class ProductRepository {
     ids: string[],
     mainId: string,
   ) {
-    return this.database.transaction(async (manager) => {
-      await manager.getRepository(Product).findOneOrFail({
-        where: { id: productId, shopId },
-        lock: { mode: 'pessimistic_write' },
+    return serializable(this.database, async (manager) => {
+      await manager.products.findFirstOrThrow({
+        where: { id: productId, shopId, deletedAt: null },
       });
-      const repository = manager.getRepository(ProductImage);
-      const images = await repository.find({ where: { shopId, productId } });
+      const repository = manager.product_images;
+      const images = await repository.findMany({
+        where: { shopId, productId },
+      });
       if (
         images.length !== ids.length ||
         new Set(ids).size !== ids.length ||
@@ -165,50 +175,50 @@ export class ProductRepository {
         images.some((image) => !ids.includes(image.id))
       )
         return false;
-      await manager.query(
-        'UPDATE product_images SET position = position + 1000000, is_main = false WHERE shop_id = $1 AND product_id = $2',
-        [shopId, productId],
-      );
+      await repository.updateMany({
+        where: { shopId, productId },
+        data: { position: { increment: 1000000 }, isMain: false },
+      });
       for (const [position, id] of ids.entries()) {
-        await repository.update(
-          { id, shopId, productId },
-          { position, isMain: id === mainId },
-        );
+        await repository.update({
+          where: { id, shopId, productId },
+          data: { position, isMain: id === mainId },
+        });
       }
       return true;
     });
   }
 
   async removeImage(shopId: string, productId: string, imageId: string) {
-    return this.database.transaction(async (manager) => {
-      await manager.getRepository(Product).findOneOrFail({
-        where: { id: productId, shopId },
-        lock: { mode: 'pessimistic_write' },
+    return serializable(this.database, async (manager) => {
+      await manager.products.findFirstOrThrow({
+        where: { id: productId, shopId, deletedAt: null },
       });
-      const repository = manager.getRepository(ProductImage);
-      const image = await repository.findOneBy({
-        id: imageId,
-        shopId,
-        productId,
+      const repository = manager.product_images;
+      const image = await repository.findFirst({
+        where: { id: imageId, shopId, productId },
       });
       if (!image) return null;
-      await repository.delete({ id: imageId, shopId, productId });
+      await repository.delete({ where: { id: imageId, shopId, productId } });
       if (image.isMain) {
-        const replacement = await repository.findOne({
+        const replacement = await repository.findFirst({
           where: { shopId, productId },
-          order: { position: 'ASC' },
+          orderBy: { position: 'asc' },
         });
         if (replacement)
-          await repository.update(
-            { id: replacement.id, shopId, productId },
-            { isMain: true },
-          );
+          await repository.update({
+            where: { id: replacement.id, shopId, productId },
+            data: { isMain: true },
+          });
       }
       return image;
     });
   }
 
   async remove(shopId: string, id: string) {
-    await this.database.getRepository(Product).softDelete({ id, shopId });
+    await this.database.products.updateMany({
+      where: { shopId, id, deletedAt: null },
+      data: { deletedAt: new Date() },
+    });
   }
 }

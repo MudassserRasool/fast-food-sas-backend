@@ -5,7 +5,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DataSource } from 'typeorm';
+import { PrismaClient } from '@prisma/client';
 import { OrderService } from '../../modules/order/order.service';
 
 @Injectable()
@@ -17,7 +17,7 @@ export class SchedulerService implements OnModuleInit, OnModuleDestroy {
 
   constructor(
     private readonly config: ConfigService,
-    private readonly database: DataSource,
+    private readonly database: PrismaClient,
     private readonly orders: OrderService,
   ) {}
 
@@ -57,9 +57,10 @@ export class SchedulerService implements OnModuleInit, OnModuleDestroy {
       day: '2-digit',
     }).format(new Date());
     if (day === this.lastStockResetDay) return;
-    await this.database.query(
-      'UPDATE products SET is_out_of_stock=false,updated_at=now() WHERE is_out_of_stock=true AND deleted_at IS NULL',
-    );
+    await this.database.products.updateMany({
+      where: { isOutOfStock: true, deletedAt: null },
+      data: { isOutOfStock: false },
+    });
     this.lastStockResetDay = day;
   }
 }

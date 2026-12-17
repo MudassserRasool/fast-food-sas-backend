@@ -1,6 +1,7 @@
 FROM node:25.3.0-alpine AS build
 WORKDIR /app
 RUN npm install --global pnpm@10.26.1
+COPY prisma ./prisma
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
@@ -9,6 +10,7 @@ RUN pnpm build
 FROM node:25.3.0-alpine AS production-dependencies
 WORKDIR /app
 RUN npm install --global pnpm@10.26.1
+COPY prisma ./prisma
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --prod --frozen-lockfile
 

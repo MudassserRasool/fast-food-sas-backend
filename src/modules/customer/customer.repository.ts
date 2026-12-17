@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
-import { Customer } from './entities/customer.entity';
+import { PrismaClient } from '@prisma/client';
 import {
   runWithTransaction,
   type TransactionContext,
@@ -23,27 +22,30 @@ export interface CustomerOrderRecord {
 
 @Injectable()
 export class CustomerRepository {
-  constructor(private readonly database: DataSource) {}
+  constructor(private readonly database: PrismaClient) {}
 
   list(shopId: string, page: number, limit: number, search?: string) {
-    const query = this.database
-      .getRepository(Customer)
-      .createQueryBuilder('customer')
-      .where('customer.shop_id = :shopId', { shopId });
-    if (search)
-      query.andWhere(
-        '(customer.name ILIKE :search OR customer.phone_e164 ILIKE :search)',
-        { search: '%' + search + '%' },
-      );
-    return query
-      .orderBy('customer.created_at', 'DESC')
-      .skip((page - 1) * limit)
-      .take(limit)
-      .getManyAndCount();
+    const filter = { contains: search, mode: 'insensitive' as const };
+    const where = {
+      shopId,
+      deletedAt: null,
+      OR: search ? [{ name: filter }, { phoneE164: filter }] : undefined,
+    };
+    return Promise.all([
+      this.database.customers.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      this.database.customers.count({ where }),
+    ]);
   }
 
   find(shopId: string, id: string) {
-    return this.database.getRepository(Customer).findOneBy({ id, shopId });
+    return this.database.customers.findFirst({
+      where: { shopId, id, deletedAt: null },
+    });
   }
 
   async verifiedCustomer(
@@ -52,11 +54,15 @@ export class CustomerRepository {
     name: string,
     context: TransactionContext,
   ) {
-    const rows: Customer[] = await context.manager.query(
-      'INSERT INTO customers (shop_id,phone_e164,name) VALUES ($1,$2,$3) ON CONFLICT (shop_id,phone_e164) DO UPDATE SET deleted_at = NULL, updated_at = now() RETURNING id',
-      [shopId, phone, name],
-    );
-    return rows[0].id;
+    const key = { shopId, phoneE164: phone };
+    return (
+      await context.manager.customers.upsert({
+        where: { shopId_phoneE164: key },
+        create: { ...key, name },
+        update: { updatedAt: new Date(), deletedAt: null },
+        select: { id: true },
+      })
+    ).id;
   }
 
   async recordOrderCustomer(
@@ -65,11 +71,15 @@ export class CustomerRepository {
     name: string,
     context: TransactionContext,
   ) {
-    const rows = await context.manager.query<{ id: string }[]>(
-      'INSERT INTO customers (shop_id,phone_e164,name) VALUES ($1,$2,$3) ON CONFLICT (shop_id,phone_e164) DO UPDATE SET updated_at=now() RETURNING id',
-      [shopId, phone, name],
-    );
-    return rows[0].id;
+    const key = { shopId, phoneE164: phone };
+    return (
+      await context.manager.customers.upsert({
+        where: { shopId_phoneE164: key },
+        create: { ...key, name },
+        update: { updatedAt: new Date() },
+        select: { id: true },
+      })
+    ).id;
   }
 
   async customerForOrder(
@@ -77,11 +87,16 @@ export class CustomerRepository {
     customerId: string,
     context: TransactionContext,
   ) {
-    const rows = await context.manager.query<CustomerOrderRecord[]>(
-      'SELECT id,shop_id,name,phone_e164 FROM customers WHERE id=$1 AND shop_id=$2 AND deleted_at IS NULL FOR SHARE',
-      [customerId, shopId],
-    );
-    return rows[0];
+    const customer = await context.manager.customers.findFirst({
+      where: { id: customerId, shopId, deletedAt: null },
+    });
+    if (!customer) return undefined;
+    return {
+      id: customer.id,
+      shop_id: shopId,
+      name: customer.name,
+      phone_e164: customer.phoneE164,
+    };
   }
 
   async createSession(
@@ -89,26 +104,27 @@ export class CustomerRepository {
     customerId: string,
     context: TransactionContext,
   ): Promise<CustomerSessionRecord> {
-    const rows: CustomerSessionRecord[] = await context.manager.query(
-      "INSERT INTO customer_sessions (shop_id,customer_id,expires_at) VALUES ($1,$2,now() + interval '24 hours') RETURNING *",
-      [shopId, customerId],
-    );
-    return rows[0];
+    return context.manager.customer_sessions.create({
+      data: {
+        shop_id: shopId,
+        customer_id: customerId,
+        expires_at: new Date(Date.now() + 86400000),
+      },
+    });
   }
 
   async session(id: string): Promise<CustomerSessionRecord | undefined> {
-    const rows: CustomerSessionRecord[] = await this.database.query(
-      'SELECT * FROM customer_sessions WHERE id = $1',
-      [id],
+    return (
+      (await this.database.customer_sessions.findUnique({ where: { id } })) ??
+      undefined
     );
-    return rows[0];
   }
 
   async revoke(shopId: string, id: string) {
-    await this.database.query(
-      'UPDATE customer_sessions SET revoked_at = now(), updated_at = now() WHERE shop_id = $1 AND id = $2',
-      [shopId, id],
-    );
+    await this.database.customer_sessions.updateMany({
+      where: { shop_id: shopId, id },
+      data: { revoked_at: new Date() },
+    });
   }
 
   async transaction<T>(work: (context: TransactionContext) => Promise<T>) {

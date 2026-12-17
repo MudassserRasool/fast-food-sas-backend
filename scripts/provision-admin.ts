@@ -1,6 +1,5 @@
 import { hash } from 'bcrypt';
-import { DataSource } from 'typeorm';
-import { databaseOptions } from '../src/core/database/database-options';
+import { PrismaClient } from '@prisma/client';
 
 async function provisionAdmin() {
   const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
@@ -11,17 +10,14 @@ async function provisionAdmin() {
     );
   }
   const passwordHash = await hash(password, 12);
-  const database = await new DataSource(
-    databaseOptions(process.env),
-  ).initialize();
+  const database = new PrismaClient();
   try {
-    await database.query(
-      "INSERT INTO users (email,password_hash,role,status) VALUES ($1,$2,'super_admin','active')",
-      [email, passwordHash],
-    );
+    await database.users.create({
+      data: { email, passwordHash, role: 'super_admin', status: 'active' },
+    });
     console.log('Administrator created');
   } finally {
-    await database.destroy();
+    await database.$disconnect();
   }
 }
 

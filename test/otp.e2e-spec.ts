@@ -7,7 +7,7 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/config/configure-app';
-import { resetTestDatabase } from './reset-database';
+import { openTestDatabase, resetTestDatabase } from './reset-database';
 
 describe('Customer OTP HTTP', () => {
   let app: INestApplication;
@@ -23,8 +23,7 @@ describe('Customer OTP HTTP', () => {
     });
     configureApp(app);
     await app.init();
-    database = app.get(DataSource);
-    await database.runMigrations();
+    database = await openTestDatabase();
     await database.query(
       "INSERT INTO shops (id,slug,name,owner_name,status) VALUES ($1,'otp-shop','OTP shop','Owner','approved')",
       [shopId],
@@ -42,6 +41,7 @@ describe('Customer OTP HTTP', () => {
 
   afterAll(async () => {
     await resetTestDatabase(database);
+    await database.destroy();
     await app.close();
   });
 
