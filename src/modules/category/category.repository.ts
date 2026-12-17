@@ -1,6 +1,6 @@
 import type { TransactionContext } from '../../core/database/transaction-context';
 import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, In } from 'typeorm';
 import { Category } from './entities/category.entity';
 import { CreateCategoryDto } from './dto/create-category.dto';
 import { UpdateCategoryDto } from './dto/update-category.dto';
@@ -36,6 +36,14 @@ export class CategoryRepository {
 
   find(shopId: string, id: string) {
     return this.database.getRepository(Category).findOneBy({ id, shopId });
+  }
+
+  namesByIds(shopId: string, ids: string[]) {
+    if (!ids.length) return Promise.resolve([]);
+    return this.database.getRepository(Category).find({
+      where: { shopId, id: In(ids) },
+      select: { id: true, name: true },
+    });
   }
 
   create(shopId: string, input: CreateCategoryDto) {

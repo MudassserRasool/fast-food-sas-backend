@@ -47,7 +47,12 @@ describe('ProductService', () => {
     };
     service = new ProductService(
       repository,
-      { get: jest.fn() } as unknown as CategoryService,
+      {
+        get: jest.fn(),
+        namesByIds: jest.fn().mockResolvedValue([
+          { id: 'category', name: 'Meals' },
+        ]),
+      } as unknown as CategoryService,
       shops,
       storage,
     );
@@ -59,7 +64,10 @@ describe('ProductService', () => {
   it('paginates an open public menu', async () => {
     await expect(
       service.publicMenu('shop', new ListProductsDto()),
-    ).resolves.toMatchObject({ meta: { total: 1 } });
+    ).resolves.toMatchObject({
+      meta: { total: 1 },
+      data: [{ categoryName: 'Meals' }],
+    });
   });
   it('blocks a hidden menu', async () => {
     shops.publicBySlug.mockResolvedValue({

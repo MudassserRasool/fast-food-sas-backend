@@ -87,6 +87,13 @@ export class ProductService {
       throw new ForbiddenException('This menu is currently unavailable');
     }
     const result = await this.list(shop.id, input, true);
+    const categories = await this.categories.namesByIds(
+      shop.id,
+      [...new Set(result.data.map((product) => product.categoryId))],
+    );
+    const categoryNames = new Map(
+      categories.map((category) => [category.id, category.name]),
+    );
     const images = await this.repository.imageList(
       shop.id,
       result.data.map((product) => product.id),
@@ -95,6 +102,7 @@ export class ProductService {
       ...result,
       data: result.data.map((product) => ({
         ...product,
+        categoryName: categoryNames.get(product.categoryId) ?? '',
         images: images
           .filter((image) => image.productId === product.id)
           .map((image) => ({

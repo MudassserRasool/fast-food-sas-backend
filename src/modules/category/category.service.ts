@@ -28,6 +28,10 @@ export class CategoryService {
     return category;
   }
 
+  namesByIds(shopId: string, ids: string[]) {
+    return this.repository.namesByIds(shopId, ids);
+  }
+
   create(shopId: string, input: CreateCategoryDto) {
     if (!input.name.trim())
       throw new BadRequestException('Category name is required');

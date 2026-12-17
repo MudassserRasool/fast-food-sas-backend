@@ -144,6 +144,7 @@ export class ShopController {
   ) {
     const logo = await this.shops.readLogo(id);
     response.setHeader('Cache-Control', 'no-cache');
+    response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     response.type(logo.mime).send(logo.bytes);
   }
 

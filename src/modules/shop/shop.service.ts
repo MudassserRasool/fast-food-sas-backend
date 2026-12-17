@@ -174,6 +174,15 @@ export class ShopService {
       (settings?.defaultSuspensionMode as SuspensionMode | undefined) ??
         SuspensionMode.BlockCheckout,
     );
+    const publicShop = {
+      id: shop.id,
+      slug: shop.slug,
+      name: shop.name,
+      logoUrl: shop.logoPath
+        ? `shops/${shop.id}/logo?v=${encodeURIComponent(shop.logoPath.split('/').at(-1)!)}`
+        : null,
+      state,
+    };
     if (
       [
         PublicShopState.Pending,
@@ -182,23 +191,14 @@ export class ShopService {
       ].includes(state)
     ) {
       return {
-        id: shop.id,
-        slug: shop.slug,
-        name: shop.name,
-        state,
+        ...publicShop,
         message: 'This storefront is currently unavailable',
       };
     }
     return {
-      id: shop.id,
-      slug: shop.slug,
-      name: shop.name,
+      ...publicShop,
       accentColor: shop.accentColor,
       storeTheme: shop.storeTheme,
-      logoUrl: shop.logoPath
-        ? `shops/${shop.id}/logo?v=${encodeURIComponent(shop.logoPath.split('/').at(-1)!)}`
-        : null,
-      state,
       whatsappNumber: shop.whatsappNumber,
       paymentInstructions: shop.paymentInstructions,
     };
