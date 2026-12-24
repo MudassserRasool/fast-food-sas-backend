@@ -105,18 +105,13 @@ export class AuthRepository {
     tokenHash: string,
     expiresAt?: Date,
   ): Promise<PanelSession> {
-    if (!expiresAt) {
-      expiresAt = new Date();
-      const day = expiresAt.getUTCDate();
-      expiresAt.setUTCMonth(expiresAt.getUTCMonth() + 91, 0);
-      expiresAt.setUTCDate(Math.min(day, expiresAt.getUTCDate()));
-    }
+    const expiry = expiresAt ?? new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
     return this.database.refresh_sessions.create({
       data: {
         user_id: userId,
         family_id: familyId,
         token_hash: tokenHash,
-        expires_at: expiresAt,
+        expires_at: expiry,
       },
     });
   }
