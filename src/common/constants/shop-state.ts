@@ -21,6 +21,7 @@ export enum StoreTheme {
   Restaurant = 'restaurant',
   Grocery = 'grocery',
   Electronics = 'electronics',
+  Pansari = 'pansari',
 }
 
 export enum DomainStatus {

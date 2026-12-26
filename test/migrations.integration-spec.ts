@@ -19,17 +19,53 @@ describe('Database migrations', () => {
       expect(indexes.map(({ indexname }) => indexname)).toEqual(
         expect.arrayContaining(['orders_shop_created', 'orders_created']),
       );
-      await database.undoLastMigration(); // Storefront theme
-      expect(await runner.hasColumn('shops', 'store_theme')).toBe(false);
       await runner.query(
-        "INSERT INTO shops (slug, name, owner_name) VALUES ('existing-shop', 'Existing Shop', 'Owner')",
+        "INSERT INTO shops (slug, name, owner_name) VALUES ('existing-shop', 'Existing Shop', 'Owner'), ('theme-shop', 'Theme Shop', 'Owner')",
       );
+      let themes = (await runner.query(
+        "SELECT slug, store_theme FROM shops WHERE slug IN ('existing-shop', 'theme-shop') ORDER BY slug",
+      )) as { slug: string; store_theme: string }[];
+      expect(themes).toEqual([
+        { slug: 'existing-shop', store_theme: 'restaurant' },
+        { slug: 'theme-shop', store_theme: 'restaurant' },
+      ]);
+      await runner.query(
+        "UPDATE shops SET store_theme = 'grocery' WHERE slug = 'existing-shop'",
+      );
+      await runner.query(
+        "UPDATE shops SET store_theme = 'pansari' WHERE slug = 'theme-shop'",
+      );
+      themes = (await runner.query(
+        "SELECT slug, store_theme FROM shops WHERE slug IN ('existing-shop', 'theme-shop') ORDER BY slug",
+      )) as { slug: string; store_theme: string }[];
+      expect(themes).toEqual([
+        { slug: 'existing-shop', store_theme: 'grocery' },
+        { slug: 'theme-shop', store_theme: 'pansari' },
+      ]);
+
+      await database.undoLastMigration(); // Pansari theme constraint
+      themes = (await runner.query(
+        "SELECT slug, store_theme FROM shops WHERE slug IN ('existing-shop', 'theme-shop') ORDER BY slug",
+      )) as { slug: string; store_theme: string }[];
+      expect(themes).toEqual([
+        { slug: 'existing-shop', store_theme: 'grocery' },
+        { slug: 'theme-shop', store_theme: 'restaurant' },
+      ]);
+
       await database.runMigrations();
-      const themes = (await runner.query(
-        "SELECT store_theme FROM shops WHERE slug = 'existing-shop'",
-      )) as { store_theme: string }[];
-      expect(themes).toEqual([{ store_theme: 'restaurant' }]);
-      await database.undoLastMigration(); // Storefront theme
+      themes = (await runner.query(
+        "SELECT slug, store_theme FROM shops WHERE slug IN ('existing-shop', 'theme-shop') ORDER BY slug",
+      )) as { slug: string; store_theme: string }[];
+      expect(themes).toEqual([
+        { slug: 'existing-shop', store_theme: 'grocery' },
+        { slug: 'theme-shop', store_theme: 'restaurant' },
+      ]);
+      await runner.query(
+        "UPDATE shops SET store_theme = 'pansari' WHERE slug = 'theme-shop'",
+      );
+      await database.undoLastMigration(); // Pansari theme constraint
+      await database.undoLastMigration(); // Storefront theme column
+      expect(await runner.hasColumn('shops', 'store_theme')).toBe(false);
       await database.undoLastMigration(); // Shopkeeper password setup
       await database.undoLastMigration(); // Order performance indexes
       const indexesAfterRollback = (await runner.query(
@@ -48,12 +84,16 @@ describe('Database migrations', () => {
       expect(indexesAfterReapply.map(({ indexname }) => indexname)).toEqual(
         expect.arrayContaining(['orders_shop_created', 'orders_created']),
       );
-      for (let i = 0; i < database.migrations.length; i++) {
+      const remainingMigrations = (await runner.query(
+        'SELECT id FROM migrations ORDER BY id DESC',
+      )) as { id: number }[];
+      for (let i = 0; i < remainingMigrations.length; i++) {
         await database.undoLastMigration();
       }
       expect(await runner.hasTable('foundation')).toBe(false);
     } finally {
       await runner.release();
+      await resetTestDatabase(database);
       await database.destroy();
     }
   });

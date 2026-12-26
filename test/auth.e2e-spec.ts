@@ -14,6 +14,7 @@ describe('Panel authentication HTTP', () => {
   let app: INestApplication;
   let database: DataSource;
   let accessToken: string;
+  let adminAccessToken: string;
   let refreshToken: string;
 
   beforeAll(async () => {
@@ -23,12 +24,16 @@ describe('Panel authentication HTTP', () => {
     });
     configureApp(app);
     await app.init();
-    database = await openTestDatabase();
+    database = await openTestDatabase(true);
     await database.query(
       "INSERT INTO shops (id,slug,name,owner_name,status) VALUES ('10000000-0000-4000-8000-000000000001','auth-a','A','A','approved'),('10000000-0000-4000-8000-000000000002','auth-b','B','B','approved')",
     );
     await database.query(
       "INSERT INTO users (email,password_hash,role,shop_id) VALUES ('auth@fixture.invalid',$1,'shopkeeper','10000000-0000-4000-8000-000000000001')",
+      [await hash('fixture-password', 4)],
+    );
+    await database.query(
+      "INSERT INTO users (email,password_hash,role,shop_id) VALUES ('admin@fixture.invalid',$1,'super_admin',NULL)",
       [await hash('fixture-password', 4)],
     );
   });
@@ -59,20 +64,34 @@ describe('Panel authentication HTTP', () => {
       .expect(200);
   });
 
-  it('persists storefront style and serves it on the public storefront', async () => {
+  it('allows only an admin to set the storefront theme and preserves it during branding edits', async () => {
     const server = request(app.getHttpServer() as Server);
+    const adminLogin = await server
+      .post('/api/v1/auth/login')
+      .send({ email: 'admin@fixture.invalid', password: 'fixture-password' })
+      .expect(201);
+    adminAccessToken = adminLogin.body.data.accessToken as string;
+
     await server
       .patch('/api/v1/shops/me')
       .auth(accessToken, { type: 'bearer' })
-      .send({ storeTheme: 'grocery', accentColor: '#15803d' })
-      .expect(200);
+      .send({ storeTheme: 'pansari' })
+      .expect(400);
+
+    await server
+      .patch('/api/v1/shops/10000000-0000-4000-8000-000000000001')
+      .auth(adminAccessToken, { type: 'bearer' })
+      .send({ storeTheme: 'pansari' })
+      .expect(200)
+      .expect(({ body }) => expect(body.data.storeTheme).toBe('pansari'));
+
     const expectedStyle = {
-      data: { storeTheme: 'grocery', accentColor: '#15803d' },
+      data: { storeTheme: 'pansari', accentColor: '#15803d' },
     };
     await server
       .patch('/api/v1/shops/me')
       .auth(accessToken, { type: 'bearer' })
-      .send({ address: 'Fixture address' })
+      .send({ accentColor: '#15803d', address: 'Fixture address' })
       .expect(200)
       .expect(({ body }) => expect(body).toMatchObject(expectedStyle));
     await server
@@ -84,10 +103,14 @@ describe('Panel authentication HTTP', () => {
       .get('/api/v1/shops/public/auth-a')
       .expect(200)
       .expect(({ body }) => expect(body).toMatchObject(expectedStyle));
+    await server
+      .get('/api/v1/shops/public/auth-b')
+      .expect(200)
+      .expect(({ body }) => expect(body.data.storeTheme).toBe('restaurant'));
     for (const storeTheme of ['unknown-theme', null]) {
       await server
-        .patch('/api/v1/shops/me')
-        .auth(accessToken, { type: 'bearer' })
+        .patch('/api/v1/shops/10000000-0000-4000-8000-000000000001')
+        .auth(adminAccessToken, { type: 'bearer' })
         .send({ storeTheme })
         .expect(400);
     }

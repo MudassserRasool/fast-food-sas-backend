@@ -7,4 +7,5 @@ export class OwnShopDto extends OmitType(UpdateShopDto, [
   'customDomain',
   'domainStatus',
   'suspensionModeOverride',
+  'storeTheme',
 ] as const) {}
