@@ -9,20 +9,19 @@
 
 When the database check fails, health returns 503 with `success: false`, `data: null` and an `error` containing `code: SERVICE_UNAVAILABLE`, a message and `requestId`. HTTP responses carry the same request ID in `X-Request-Id`.
 
-## Frontend service map and current integration status
+## Frontend integration map
 
-The separate `frontend/` repository currently runs demo adapters in `src/services/*.ts`, backed by `services/db.ts`, local storage, and artificial latency. It does not make HTTP calls to this backend yet. The comments in those adapters are intended routes and several are stale; the mapping below names the backend equivalents and contract gaps.
+The frontend API clients and service adapters live under `frontend/lib/api/`. Shop-panel and staff operations use separate credentials and server-side tenant/permission checks. The tables below document backend route contracts; they do not claim that every browser workflow has passed end-to-end QA. Amounts in API writes are integer PKR minor units (`Minor`), even where the interface formats rupees.
 
-| Frontend service       | Backend equivalent                                                                                                                                                       | Integration notes / gaps                                                                                                                                                                             |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `auth.service.ts`      | `POST /auth/login`, `POST /auth/refresh`, `POST /public/shops/:slug/otp/request`, `POST /public/shops/:slug/otp/verify`, `POST /auth/logout`                             | Adapter is demo-only; backend login uses one role-aware contract, OTP returns a customer session, and manual OTP reveal is shopkeeper-only. Session handling must use backend access/refresh tokens. |
-| `customers.service.ts` | `GET /shop/customers`, `GET /blocked-numbers`, `POST /blocked-numbers`, `DELETE /blocked-numbers/:phone`                                                                 | No public block-check endpoint exists. Blocking is checked during OTP and checkout; blocked status should be reflected from those errors. Adapter paths and return shapes are stale.                 |
-| `products.service.ts`  | `/products`, `/menu/:slug`, `/menu/:slug/products/:productId/images/:imageId`, `/product-import`                                                                         | Adapter uses local fixtures and major-unit prices. Backend writes require `priceMinor`; image upload and CSV/ZIP import use multipart workflows.                                                     |
-| `orders.service.ts`    | `/public/shops/:slug/orders`, `/public/orders/:id/status`, `/orders`, `/orders/:id`, `/orders/:id/status`, `/orders/:id/payment`, `/customers/me/orders`, receipt routes | Adapter is mock-only. Checkout supports guest or customer credentials and optional idempotency; status/payment enums and transitions are documented below.                                           |
-| `shops.service.ts`     | `/shops`, `/shops/me`, `/shops/:id/status`, `/public/shops/:slug`, `/public/domain`                                                                                      | Shop status and effective suspension mode are server controlled. Dashboard paths are `/admin/stats/dashboard` and `/shop/stats/dashboard`.                                                           |
-| `settings.service.ts`  | `/platform-settings`, `/tones`, `/otp`                                                                                                                                   | Platform settings and tone APIs are present. Demo-only `sendTestOtp` and tone usage behavior have no corresponding backend operation.                                                                |
+| Frontend service area | Backend contract |
+| --- | --- |
+| Auth, customer sessions and profiles | `/auth/*`, `/staff-auth/*`, `/customers/me`, public shop OTP routes |
+| Catalog, imports and online orders | `/products`, `/categories`, `/product-import`, `/menu/:slug`, `/public/shops/:slug/orders`, `/orders` |
+| Shop operations | `/inventory/*`, `/pos/*`, `/shop/khata/*`, `/register*`, `/expenses/*`, `/shop/kitchen/*`, `/shop/tables/*`, `/shop/reports/daily` |
+| Staff portal and owner controls | `/staff/*`, `/shop/staff/*`, `/operating-policy/:target`, `/shop-models`, `/shops/:shopId/features` |
+| Shop/domain administration | `/shops/*`, `/shops/public/domain`, `/tones/*`, `/admin/settings`, dashboard routes |
 
-Replace demo storage and local mutations with an HTTP client, attach bearer credentials for panel/customer calls, and convert displayed rupees to integer PKR minor units before writes. OpenAPI is exported to `docs/openapi.json`; `pnpm openapi:validate` checks its structure and local references.
+`docs/openapi.json` is generated from the current Nest application with `pnpm openapi:export`; `pnpm openapi:validate` checks OpenAPI 3, local references, bearer security and liveness. Browser verification status is tracked separately in [shop-launch QA](../../docs/qa/shop-launch/).
 
 ## Hardening defaults
 
@@ -66,6 +65,10 @@ A failed tone database insert removes its newly written file. Tone deletion chan
 | updateShop                               | PATCH /api/v1/shops/:id or PATCH /api/v1/shops/me | Super admin or own shop |
 | approveShop, suspendShop, reactivateShop | POST /api/v1/shops/:id/status                     | Super admin             |
 | setOtpMethod, setSuspensionOverride      | PATCH /api/v1/shops/:id                           | Super admin             |
+| List, retry or remove custom-domain records | `GET /api/v1/shops/:id/domains`, `POST /api/v1/shops/:id/domains/:domainId/retry`, `DELETE /api/v1/shops/:id/domains/:domainId` | Super admin |
+| Resolve storefront host or certificate approval | GET /api/v1/shops/public/domain, GET /api/v1/shops/public/domain/certificate-approval | Public domain resolver |
+| Read or upload shop logo                 | GET, POST /api/v1/shops/:id/logo                   | Public read; super admin write |
+| Request panel reload                     | POST /api/v1/shops/:id/reload                      | Super admin             |
 | getSettings, updateSettings              | GET, PATCH /api/v1/admin/settings                 | Super admin             |
 | listTones                                | GET /api/v1/tones                                 | Panel users             |
 | addTone                                  | POST /api/v1/tones with multipart name and file   | Super admin             |
@@ -197,3 +200,166 @@ Model bodies use `{ key, name, description?, features }`; `features` is a boolea
 The seeded Fast Food and Kiryana models both enable online orders, POS, inventory, supplier Khata, expenses, cash reconciliation, reports, and staff attendance. Fast Food enables kitchen display and tickets; Kiryana enables customer Khata. Existing shops without a model preserve online ordering and reporting; new POS and inventory access defaults off. Shopkeeper authentication continues to reject pending and suspended shops. When online orders are disabled, public menu and image routes, payment proof upload, and checkout are denied. Panel modules can use `FeatureGuard` with `@RequiresFeature(ShopFeature.inventory)` to enforce effective access on each request; super admins bypass the feature check.
 
 Model changes, model assignment, and override changes are written to `audit_logs` with the actor and before/after values. Feature resolution reads persisted defaults and overrides on each request, so model changes propagate without a session refresh.
+
+Operating policies use the same live model/shop inheritance model. Shopkeepers read and update their own policy with `GET/PATCH /api/v1/operating-policy/me`; super admins target `model.<uuid>` or `shop.<uuid>`. Shop policy fields may be set to `null` to resume model inheritance. Model fields cannot be null. `cutoff_minutes` is an integer from 0 through 1439; the effective report cutoff is `COALESCE(shops.cutoff_minutes, shop_models.cutoff_minutes, 0)`.
+
+## Phase 13 · Inventory and suppliers
+
+Inventory operations require a shopkeeper session and the `inventory` feature. Item configuration is scoped to an existing shop product. Movements are append-only ledger entries; the service rejects unavailable reservations and protects existing reservations from competing writes.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /api/v1/inventory/items` | List tracked items, pack sizes and recipe ingredients. |
+| `PUT /api/v1/inventory/items/:productId` | Configure tracking, cost mode, minimum and POS/online eligibility. |
+| `GET /api/v1/inventory/movements` | Read stock movement history. |
+| `POST /api/v1/inventory/movements` | Receive, adjust, reserve/release, or write off tracked stock. |
+| `GET /api/v1/suppliers` | List suppliers with signed balances. |
+| `POST /api/v1/suppliers` | Create a supplier and optional opening balance. |
+| `GET/PATCH /api/v1/suppliers/:supplierId` | Read supplier history or update profile details. |
+| `POST /api/v1/suppliers/:supplierId/purchases` | Record a purchase and receive stock. |
+| `POST /api/v1/supplier-purchases` | Record an unnamed cash purchase and receive stock. |
+| `POST /api/v1/suppliers/:supplierId/payments` | Record and allocate a supplier payment. |
+| `POST /api/v1/supplier-returns` | Open a supplier claim and quarantine returned stock. |
+| `GET /api/v1/supplier-returns/:returnId` | Read claim quantities and settlements. |
+| `POST /api/v1/supplier-returns/:returnId/handover` | Record physical supplier handover. |
+| `POST /api/v1/supplier-returns/:returnId/replacements` | Receive approved replacement stock. |
+| `POST /api/v1/supplier-returns/:returnId/settlements` | Record refund, credit, replacement, or rejected claim settlement. |
+
+Supplier profiles and accounts require `supplierKhata`; purchase and return actions also require `inventory`. Stock and supplier ledger writes run in one shop-scoped transaction. Quantities use the item's smallest tracked unit; money values use integer paisa.
+
+## Phase 14 · Counter sales, Khata, registers and service operations
+
+### POS and customer Khata
+
+POS routes require `pos` plus a shopkeeper session or an authorized staff session. Staff need `pos.use`, with `payments.collect` for checkout and `khata.manage` when charging a balance. Send either `customerId` for an online profile or `khataCustomerId` for a Khata profile. Set `applyAdvance` to false to skip the advance for one sale. Owners set `staffDiscountPercent` from 0 to 100. The default is zero. Combined item and bill discounts above that percentage require owner checkout.
+
+Reuse the same `Idempotency-Key` on retries of a hold, checkout, exchange or return. Generate a new key for each distinct operation. Checkout snapshots prices, quantities and cost basis, revalidates stock, records tenders and creates the shared sale atomically. Held bills preserve snapshots and reservations; return and exchange routes update the original sale once. Use `Idempotency-Key` on sale, hold and checkout writes.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /api/v1/pos/items` | Search the counter catalog and current availability. |
+| `GET/PATCH /api/v1/pos/settings` | Read or update POS settings. |
+| `GET/POST /api/v1/pos/held-bills` | List or hold a bill. |
+| `POST /api/v1/pos/held-bills/:saleId/resume` | Resume and revalidate a held bill. |
+| `POST /api/v1/pos/held-bills/:saleId/checkout` | Complete a held checkout. |
+| `DELETE /api/v1/pos/held-bills/:saleId` | Cancel a held bill and release its reservation. |
+| `GET/POST /api/v1/pos/sales` | List completed sales or create an immediate counter sale. |
+| `GET /api/v1/pos/sales/:saleId` | Read sale, tender and return snapshots. |
+| `POST /api/v1/pos/sales/:saleId/returns` | Return sale lines, with explicit restock disposition. |
+| `POST /api/v1/pos/sales/:saleId/exchanges` | Return original lines and create replacement lines atomically. |
+| `POST /api/v1/pos/customers/:customerId/collections` | Collect against outstanding POS customer credit. |
+
+Customer Khata routes require the `customerKhata` feature. Opening balances, invoices, collections, returns, statements and merge requests use append-only ledger rows. Credit-limit exceptions are version-bound and single-use; collections and POS returns preserve invoice and source-line links.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET/POST /api/v1/shop/khata/customers` | Search/list or create counter Khata profiles. |
+| `GET/PATCH /api/v1/shop/khata/customers/:id` | Read or update a profile. |
+| `POST /api/v1/shop/khata/customers/:id/opening-balance` | Record an opening debit or advance. |
+| `POST /api/v1/shop/khata/customers/:id/link-online` | Link an online customer account. |
+| `GET /api/v1/shop/khata/customers/:id/statement` | Read account ledger and invoices. |
+| `GET /api/v1/shop/khata/invoices/:id` | Read invoice and allocations. |
+| `POST /api/v1/shop/khata/collections` | Record collection and invoice allocation. |
+| `POST /api/v1/shop/khata/invoices/:id/returns` | Record return details and disposition. |
+| `POST /api/v1/shop/khata/credit-approvals` | Request a one-use over-limit approval. |
+| `POST /api/v1/shop/khata/credit-approvals/:id/approve` / `reject` | Decide an approval request. |
+| `POST /api/v1/shop/khata/customers/:id/merge-requests` | Request a customer-ledger merge. |
+| `GET /api/v1/shop/khata/merge-requests` | List merge requests. |
+| `POST /api/v1/shop/khata/merge-requests/:id/approve` / `reject` | Decide a merge request. |
+| `GET /api/v1/shop/khata/reports/outstanding` | Read outstanding debt and advance totals. |
+
+### Registers, cash and expenses
+
+Register and expense routes are shop scoped and gated by the `cashReconciliation` and `expenses` features respectively. Cash movements are immutable and uniquely sourced. Opening float is represented in the shift opening amount and its `opening` movement is not counted twice. A handover records two independent physical counts without posting the same cash as another sale.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET/POST /api/v1/registers` | List or create registers. |
+| `PATCH /api/v1/registers/:registerId` | Rename or deactivate a register. |
+| `POST /api/v1/registers/:registerId/shifts` | Open a cashier shift with counted opening cash. |
+| `POST /api/v1/register-shifts/:shiftId/close` | Close and reconcile a drawer count. |
+| `POST /api/v1/register-shifts/:shiftId/handover` | Record an outgoing cashier count. |
+| `POST /api/v1/cash-handovers/:handoverId/receive` | Record an independent receiving count. |
+| `GET /api/v1/register-shifts/:shiftId/movements` | Read shift movement ledger. |
+| `GET /api/v1/register-reconciliation` | List unresolved and historical shift/handover differences. |
+| `POST /api/v1/register-reconciliation/:entityId/review` | Resolve a reviewed cash difference. |
+| `GET/POST /api/v1/expenses/categories` | List or create expense categories. |
+| `PATCH /api/v1/expenses/categories/:categoryId` | Change category approval and funding rules. |
+| `GET/POST /api/v1/expenses` | List or submit expenses. |
+| `POST /api/v1/expenses/:expenseId/pay` | Pay an approved expense. |
+| `POST /api/v1/expenses/:expenseId/review` | Approve, reject or resolve an expense. |
+| `POST /api/v1/expenses/:expenseId/recover` | Record recovered cash against a rejected paid expense. |
+| `POST /api/v1/expenses/:expenseId/attachments` | Upload a receipt attachment. |
+| `GET /api/v1/expenses/:expenseId/attachments/:attachmentId` | Read an authorized receipt attachment. |
+
+### Kitchen, dining tables and customer carts
+
+Kitchen ticket queue/state actions require `kitchenDisplay`; print data requires `kitchenTickets`. Tables and waiter operations require `pos`. Staff actors additionally pass `OperationalGuard` permissions when the endpoint has a staff-action annotation.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET/PATCH /api/v1/shop/kitchen/settings` | Read or update ticket and payment timing settings. |
+| `GET /api/v1/shop/kitchen/tickets` | List tickets by state and source type. |
+| `GET /api/v1/shop/kitchen/tickets/:ticketId` | Read a price-free ticket snapshot. |
+| `PATCH /api/v1/shop/kitchen/tickets/:ticketId/state` | Advance or cancel a ticket. |
+| `GET /api/v1/shop/kitchen/tickets/:ticketId/print` | Read price-free print data. |
+| `GET/POST /api/v1/shop/tables` | List or create tables. |
+| `GET/POST /api/v1/shop/tables/areas` | List or create dining areas. |
+| `PATCH /api/v1/shop/tables/:tableId` and `/areas/:areaId` | Update table or area settings. |
+| `POST /api/v1/shop/tables/:tableId/sessions` | Open a table session. |
+| `GET /api/v1/shop/table-sessions/:sessionId` | Read table session and bill. |
+| `POST /api/v1/shop/table-sessions/:sessionId/items` | Add a bill round. |
+| `POST /api/v1/shop/table-sessions/:sessionId/items/:itemId/cancel` | Cancel an unpaid bill item. |
+| `PATCH /api/v1/shop/table-sessions/:sessionId/waiter` | Assign or change the waiter. |
+| `POST /api/v1/shop/table-sessions/:sessionId/assign-me` | Assign the signed-in waiter. |
+| `POST /api/v1/shop/table-sessions/:sessionId/transfer` / `merge` | Transfer or merge unpaid sessions. |
+| `GET /api/v1/shop/table-sessions/:sessionId/provisional-bill` | Build a provisional bill. |
+| `POST /api/v1/shop/table-sessions/:sessionId/splits` | Create bill splits. |
+| `POST /api/v1/shop/table-sessions/:sessionId/shares/:shareId/payments` | Submit a share payment. |
+| `POST /api/v1/shop/table-sessions/:sessionId/shares/:shareId/payments/:paymentId/confirm` | Confirm an online/QR payment after checking proof. |
+| `POST /api/v1/shop/table-sessions/:sessionId/request-bill` / `close` | Request final bill or close a fully settled session. |
+| `GET /api/v1/shop/waiter/my-tables` / `history` | Read assigned tables or waiter history. |
+| `GET/POST /api/v1/customers/me/cart` | Read or replace the authenticated customer's online cart. |
+
+POS and table settlement use the shared sale and ledger records. Online/QR share confirmation is a manual proof-reviewed path; no payment gateway operation is implied.
+
+## Phase 15 · Reporting
+
+`GET /api/v1/shop/reports/daily?from=YYYY-MM-DD&to=YYYY-MM-DD` requires a shopkeeper session and the `reports` feature. Dates are inclusive Karachi business dates. The server uses `COALESCE(shops.cutoff_minutes, shop_models.cutoff_minutes, 0)` and reports the effective cutoff in the response. For the 04:00 boundary, events before 04:00 belong to the prior business date.
+
+The response separates gross sales, return reversals and net sales; weighted and recipe cost; manual estimate; missing-cost revenue; signed additional COGS from `shortage_correction`; tracked/manual wastage; approved expenses and pending expense estimates; drawer counts, variances and handover differences; top sellers; and source coverage. Sales and cash remain sourced from their canonical ledgers, so stock adjustments do not add sale count or revenue. The current migration sets the Fast Food model cutoff to 240 minutes; a nullable existing shop override inherits that value. Preserving a 0-minute cutoff for existing Fast Food shops requires an explicit legacy override backfill, which remains an open migration follow-up. The API contract and exceptional source coverage are tracked in [reporting-api.md](../../docs/qa/shop-launch/reporting-api.md).
+
+## Phase 16 · Staff and operational permissions
+
+Staff login uses a separate shop-scoped credential/session and a 12-hour staff token; staff do not receive panel refresh tokens. Owner `/shop/staff/**` routes use the panel bearer and the `staffAttendance` feature. Staff self routes use the staff session guard. Operations use the exact permission keys defined in the staff contract and enforce them on the backend.
+
+| Method and path | Purpose |
+| --- | --- |
+| `POST /api/v1/staff-auth/login` / `logout` | Create or revoke a staff session. |
+| `POST /api/v1/staff-auth/password` | Set or change staff password. |
+| `GET /api/v1/staff/me` | Read staff identity, roles and permissions. |
+| `GET /api/v1/staff/me/attendance` / `summary` | Read monthly attendance and hours. |
+| `POST /api/v1/staff/me/punches` | Clock in/out with one-time GPS check. An employee with an open shift may send `startNextShift: true` after a missed clock-out. The earlier unmatched start is retained but excluded from worked time until its end is approved. |
+| `POST /api/v1/staff/me/corrections` | Request a missing punch or supply `originalPunchId` to replace an existing punch. Approval keeps the original visible with `replaced: true`. Only the replacement counts toward hours. |
+| `POST /api/v1/staff/me/breaks/start` / `breaks/end` | Start or end a configured break using server time. |
+| `GET/POST /api/v1/staff/me/leave` | Read or request leave. |
+| `GET /api/v1/staff/me/leave-types` | Read active leave types. |
+| `GET/POST /api/v1/shop/staff` | List or create shop staff. |
+| `PATCH /api/v1/shop/staff/:staffId` | Update account, role, permission or schedule. |
+| `POST /api/v1/shop/staff/:staffId/credentials/reset` | Issue one-time credentials and revoke sessions. |
+| `GET/POST /api/v1/shop/staff/roles`, `PATCH /roles/:roleId` | Read or edit roles and permission grants. |
+| `GET /api/v1/shop/staff/attendance` | Read attendance and correction requests. |
+| `GET/PUT /api/v1/shop/staff/attendance/location` | Read or configure one-time GPS center/radius. |
+| `POST /api/v1/shop/staff/attendance/corrections/:id/decision` | Approve or reject a correction. |
+| `POST /api/v1/shop/staff/attendance/breaks/:id/decision` | Decide an over-limit break review. |
+| `GET/POST /api/v1/shop/staff/leave-types`, `PATCH /leave-types/:typeId` | Configure leave types and allowances. |
+| `GET /api/v1/shop/staff/leave` | Read shop leave requests. |
+| `POST /api/v1/shop/staff/leave/:requestId/decision` | Approve/reject and record paid/unpaid split. |
+| `GET /api/v1/shop/staff/:staffId/leave-balances` | Read an employee's allowance balances. |
+| `PUT /api/v1/shop/staff/:staffId/leave-types/:leaveTypeId/allowance` | Set or clear an individual allowance. |
+
+The staff API does not claim payroll, wage deductions, overtime pay, biometrics or continuous location tracking. Staff and owner/browser verification status remains separate from route registration.
+
+## OpenAPI snapshot
+
+The current generated OpenAPI document contains 189 paths. Regenerate it after controller or module registration changes with `pnpm openapi:export`, then run `pnpm openapi:validate`. At the latest check, the normal exporter is blocked by a TypeScript error in `register.service.ts`: its cash-handover raw-query result type omits `source_cashier_id`, although the query selects it and the response mapper reads it. The snapshot was refreshed with `TS_NODE_TRANSPILE_ONLY=1` and validates, but the type error must be fixed before the normal generation command is green. The snapshot is a route/schema contract, not a claim that every route or business flow passed browser or launch QA.

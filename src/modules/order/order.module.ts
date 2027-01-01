@@ -1,3 +1,7 @@
+import { KitchenModule } from '../kitchen/kitchen.module';
+import { StaffModule } from '../staff/staff.module';
+import { PosModule } from '../pos/pos.module';
+import { InventoryModule } from '../inventory/inventory.module';
 import { Module } from '@nestjs/common';
 import { OrderService } from './order.service';
 import { OrderController } from './order.controller';
@@ -12,6 +16,8 @@ import { ShopFeatureModule } from '../shop-feature/shop-feature.module';
 
 @Module({
   imports: [
+    StaffModule,
+    KitchenModule,
     DatabaseModule,
     StorageModule,
     AuthModule,
@@ -19,6 +25,8 @@ import { ShopFeatureModule } from '../shop-feature/shop-feature.module';
     BlockedNumberModule,
     RealtimeModule,
     ShopFeatureModule,
+    InventoryModule,
+    PosModule,
   ],
   controllers: [OrderController],
   providers: [OrderService, OrderRepository],

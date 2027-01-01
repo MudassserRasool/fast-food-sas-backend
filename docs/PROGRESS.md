@@ -115,3 +115,24 @@ Implemented persisted business models and per-shop feature overrides. Super admi
 Added migration `1765800014000-shop-feature-controls.ts` and Prisma runtime models. The migration is registered but was not applied to the existing database. Existing unassigned shops preserve online ordering and receive no new module access. Fast Food and Kiryana defaults are seeded with online orders, POS, inventory, supplier Khata, expenses, cash reconciliation, reports, and attendance enabled; Fast Food enables kitchen display/tickets, and Kiryana enables customer Khata. The migration integration test now rolls newer migrations back dynamically before exercising Pansari theme rollback.
 
 Focused verification so far: Prisma schema validation/generation, backend production TypeScript compilation, and 60 scoped ShopFeatureService, OrderService, and ProductService unit tests pass. Isolated PostgreSQL migration and HTTP verification remains pending; no deployment was performed.
+
+## Shop launch extension · Phases 12–16 current integration checkpoint
+
+The shared application now registers the launch modules for inventory, suppliers, POS, customer Khata, kitchen/tables, registers/expenses, reporting and staff, and the ordered TypeORM list includes the related migrations through `1765800023000-operational-actors`. The endpoint inventory and current contracts are documented in `docs/API.md`; module-level contracts and unresolved handoffs remain in [shop-launch QA](../../docs/qa/shop-launch/).
+
+| Phase | Current implementation | Remaining verification / handoff |
+| --- | --- | --- |
+| 13 · Inventory and suppliers | Stock ledger, inventory endpoints, supplier accounts/purchases/claims and feature guards are registered. | End-to-end purchase/return and concurrent stock behavior still need the full launch regression; retain the supplier/inventory contracts as the source of module detail. |
+| 14 · Transactions | POS, customer Khata, registers/expenses, kitchen/tables and waiter APIs are registered over shared ledger migrations. | POS `recordOnlineCompletion` is not called by the current online order service; table cancellation still needs its stock restore/waste transaction hook. Browser and role regression remain open. |
+| 15 · Reports | Daily financial report, cutoff projections, signed shortage-correction COGS and source coverage are registered and documented. | Existing Fast Food cutoff backfill conflicts with preserving 0-minute cutoffs on existing shops. Full dashboard and cross-ledger release QA remain open. |
+| 16 · Staff | Staff sessions, attendance/leave endpoints, operational actor registry and annotated staff permissions are registered. | Repeat role checks through POS/kitchen/register flows and browser QA remain open; no release sign-off is implied. |
+
+The OpenAPI snapshot was regenerated from `AppModule` and validated locally: OpenAPI 3.0.0, 189 paths, resolved local references, bearer security and liveness. Normal export currently fails typechecking in `register.service.ts:711`: the cash-handover raw-query result type omits the selected `source_cashier_id` field read by the response mapper. The snapshot refresh used `TS_NODE_TRANSPILE_ONLY=1`; add the field to the query result type, then rerun the normal export and validation. This verifies the generated route/schema snapshot, not browser behavior or release readiness.
+
+Focused checks recorded in this workspace include the operating-policy HTTP/migration suite (4 tests) against a disposable local PostgreSQL database; reporting projection tests (5) and its isolated PostgreSQL repository integration test (1); and module-specific inventory, Khata, kitchen, register and staff tests described in their QA contracts. The report repository integration applied all 23 registered migrations and covered a completed sale, return, cutoff lookup and signed shortage-correction COGS adjustment. Temporary databases used for these checks were removed.
+
+Remaining launch dependencies include the online order completion hook into canonical POS sales, browser/role regression across shop and staff panels, and the legacy Fast Food cutoff behavior: the current model migration sets 240 minutes and existing shops with null overrides inherit it, contrary to the requested 0-minute existing-shop behavior. Full launch suites, a clean workspace build, and deployment are not claimed by this checkpoint.
+
+### Staff attendance follow-up
+
+Migration 1765800030000 adds an employee-scoped reference to the punch being corrected and an effective-punch view. Deploy the migration before using the updated attendance service. Existing corrections remain additions because earlier records do not identify a replaced punch. Staff can start a new shift while an earlier missing end awaits approval. Leave balances begin accruing in the later of the employee and leave policy creation periods in Karachi. Overlapping approved leave dates require a single split request.

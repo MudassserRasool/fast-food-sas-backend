@@ -100,6 +100,7 @@ model customers {
   updatedAt         DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   checkout_uploads  checkout_uploads[]
   customer_sessions customer_sessions[]
+  customer_carts    customer_carts[]
   shops             shops               @relation(fields: [shopId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   orders            orders[]
 
@@ -342,6 +343,16 @@ model refresh_sessions {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model shops {
+  cutoffMinutes Int? @map("cutoff_minutes")
+  holdMinutes Int? @map("hold_minutes")
+  khataOwnerPinHash String? @map("khata_owner_pin_hash") @ignore
+  khataOwnerPinSalt String? @map("khata_owner_pin_salt") @ignore
+  khataOwnerPinFailures Int @default(0) @map("khata_owner_pin_failures") @ignore
+  khataOwnerPinLockedUntil DateTime? @map("khata_owner_pin_locked_until") @db.Timestamptz(6) @ignore
+  reserveMinutes Int? @map("reserve_minutes")
+  deductAt String? @map("deduct_at")
+  allowShortage Boolean? @map("allow_shortage")
+  belowCost String? @map("below_cost")
   id                     String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   slug                   String                @unique
   name                   String
@@ -383,11 +394,19 @@ model shops {
   receipts               receipts[]
   tones                  tones?                @relation(fields: [notificationToneId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   users                  users[]
+  shop_domains           shop_domains[]
+  customer_carts         customer_carts[]
   businessModel          shop_models?          @relation(fields: [businessModelId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   featureOverrides       shop_feature_overrides[]
 }
 
 model shop_models {
+  cutoffMinutes Int @default(0) @map("cutoff_minutes")
+  holdMinutes Int @default(15) @map("hold_minutes")
+  reserveMinutes Int @default(30) @map("reserve_minutes")
+  deductAt String @default("completion") @map("deduct_at")
+  allowShortage Boolean @default(false) @map("allow_shortage")
+  belowCost String @default("approval") @map("below_cost")
   id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   key         String   @unique
   name        String
@@ -414,6 +433,37 @@ model shop_feature_overrides {
   @@unique([shopId, featureKey])
   @@index([shopId], map: "shop_feature_overrides_shop")
   @@map("shop_feature_overrides")
+}
+
+model shop_domains {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  shop_id         String    @db.Uuid
+  hostname        String    @unique
+  state           String
+  ownership_token String
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  last_checked_at DateTime? @db.Timestamptz(6)
+  verified_at     DateTime? @db.Timestamptz(6)
+  last_error      String?
+  check_attempts  Int       @default(0)
+  consecutive_failures Int @default(0)
+  routing_verified_at DateTime? @db.Timestamptz(6)
+  shops           shops     @relation(fields: [shop_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([shop_id, state, created_at(sort: Desc)], map: "shop_domains_shop_state")
+}
+
+model customer_carts {
+  customer_id String   @db.Uuid
+  shop_id     String   @db.Uuid
+  items       Json
+  updated_at  DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  customers   customers @relation(fields: [customer_id, shop_id], references: [id, shopId], onDelete: Cascade)
+  shops       shops     @relation(fields: [shop_id], references: [id], onDelete: Cascade)
+
+  @@id([customer_id, shop_id])
+  @@index([shop_id, updated_at], map: "customer_carts_shop_updated")
 }
 
 model tones {

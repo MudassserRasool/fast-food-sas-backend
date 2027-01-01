@@ -464,6 +464,109 @@
         ]
       }
     },
+    "/api/v1/shops/{id}/domains": {
+      "get": {
+        "operationId": "ShopController_domains",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List domain verification records (super admin)",
+        "tags": [
+          "Shops"
+        ]
+      }
+    },
+    "/api/v1/shops/{id}/domains/{domainId}/retry": {
+      "post": {
+        "operationId": "ShopController_retryDomain",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "domainId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Retry a pending domain verification (super admin)",
+        "tags": [
+          "Shops"
+        ]
+      }
+    },
+    "/api/v1/shops/{id}/domains/{domainId}": {
+      "delete": {
+        "operationId": "ShopController_cancelDomain",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "domainId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cancel or remove a shop domain (super admin)",
+        "tags": [
+          "Shops"
+        ]
+      }
+    },
     "/api/v1/shops/public/domain": {
       "get": {
         "operationId": "ShopController_publicDomain",
@@ -483,6 +586,30 @@
           }
         },
         "summary": "Resolve a connected storefront hostname (public)",
+        "tags": [
+          "Shops"
+        ]
+      }
+    },
+    "/api/v1/shops/public/domain/certificate-approval": {
+      "get": {
+        "operationId": "ShopController_certificateApproval",
+        "parameters": [
+          {
+            "name": "hostname",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Approve a pending on-demand certificate request",
         "tags": [
           "Shops"
         ]
@@ -822,6 +949,4592 @@
         "summary": "Delete a tone with an optional replacement (super admin)",
         "tags": [
           "Tones"
+        ]
+      }
+    },
+    "/api/v1/operating-policy/{target}": {
+      "get": {
+        "operationId": "OperatingPolicyController_read",
+        "parameters": [
+          {
+            "name": "target",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Shop policies"
+        ]
+      },
+      "patch": {
+        "operationId": "OperatingPolicyController_write",
+        "parameters": [
+          {
+            "name": "target",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperatingPolicyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Shop policies"
+        ]
+      }
+    },
+    "/api/v1/shop-models": {
+      "get": {
+        "operationId": "ShopModelController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List business models and their feature defaults",
+        "tags": [
+          "Shop models"
+        ]
+      },
+      "post": {
+        "operationId": "ShopModelController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShopModelDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a business model",
+        "tags": [
+          "Shop models"
+        ]
+      }
+    },
+    "/api/v1/shop-models/{id}": {
+      "patch": {
+        "operationId": "ShopModelController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShopModelDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit business model defaults",
+        "tags": [
+          "Shop models"
+        ]
+      }
+    },
+    "/api/v1/shops/me/features": {
+      "get": {
+        "operationId": "ShopFeatureController_own",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read effective feature access for the signed-in shop",
+        "tags": [
+          "Shop features"
+        ]
+      },
+      "patch": {
+        "operationId": "ShopFeatureController_updateOwn",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShopFeatureOverridesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set or reset shop feature overrides",
+        "tags": [
+          "Shop features"
+        ]
+      }
+    },
+    "/api/v1/shops/{shopId}/features": {
+      "get": {
+        "operationId": "ShopFeatureController_get",
+        "parameters": [
+          {
+            "name": "shopId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read effective feature access for a shop (super admin)",
+        "tags": [
+          "Shop features"
+        ]
+      },
+      "patch": {
+        "operationId": "ShopFeatureController_update",
+        "parameters": [
+          {
+            "name": "shopId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShopFeatureOverridesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set or reset shop feature overrides (super admin)",
+        "tags": [
+          "Shop features"
+        ]
+      }
+    },
+    "/api/v1/shops/{shopId}/business-model": {
+      "patch": {
+        "operationId": "ShopFeatureController_assignModel",
+        "parameters": [
+          {
+            "name": "shopId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignShopModelDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Assign or clear a shop business model",
+        "tags": [
+          "Shop features"
+        ]
+      }
+    },
+    "/api/v1/inventory/items": {
+      "get": {
+        "operationId": "InventoryController_items",
+        "parameters": [
+          {
+            "name": "page",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "default": 20,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List stock, package sizes and recipe ingredients",
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
+    "/api/v1/inventory/items/{productId}": {
+      "put": {
+        "operationId": "InventoryController_save",
+        "parameters": [
+          {
+            "name": "productId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Configure inventory for an existing shop product",
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
+    "/api/v1/inventory/movements": {
+      "get": {
+        "operationId": "InventoryController_movements",
+        "parameters": [
+          {
+            "name": "page",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "default": 20,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Review the immutable shop stock history",
+        "tags": [
+          "Inventory"
+        ]
+      },
+      "post": {
+        "operationId": "InventoryController_post",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MovementDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Receive, correct or write off stock",
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
+    "/api/v1/staff-auth/login": {
+      "post": {
+        "operationId": "StaffAuthController_login",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffLoginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Sign in with a shop-scoped staff username and password",
+        "tags": [
+          "Staff authentication"
+        ]
+      }
+    },
+    "/api/v1/staff-auth/password": {
+      "post": {
+        "operationId": "StaffAuthController_changePassword",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeStaffPasswordDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change a staff password, including first login setup",
+        "tags": [
+          "Staff authentication"
+        ]
+      }
+    },
+    "/api/v1/staff-auth/logout": {
+      "post": {
+        "operationId": "StaffAuthController_logout",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revoke the active staff session",
+        "tags": [
+          "Staff authentication"
+        ]
+      }
+    },
+    "/api/v1/staff/me": {
+      "get": {
+        "operationId": "StaffController_me",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read own staff profile and current schedule",
+        "tags": [
+          "Staff portal"
+        ]
+      }
+    },
+    "/api/v1/staff/me/summary": {
+      "get": {
+        "operationId": "StaffController_summary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read attendance and target hours for one Karachi month",
+        "tags": [
+          "Staff portal"
+        ]
+      }
+    },
+    "/api/v1/staff/me/leave": {
+      "get": {
+        "operationId": "StaffController_leave",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read own leave requests and current balances",
+        "tags": [
+          "Staff portal"
+        ]
+      },
+      "post": {
+        "operationId": "StaffController_requestLeave",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaveRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Apply for scheduled leave",
+        "tags": [
+          "Staff portal"
+        ]
+      }
+    },
+    "/api/v1/staff/me/leave-types": {
+      "get": {
+        "operationId": "StaffController_leaveTypes",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read active leave types available to the employee",
+        "tags": [
+          "Staff portal"
+        ]
+      }
+    },
+    "/api/v1/staff/me/attendance": {
+      "get": {
+        "operationId": "StaffController_attendance",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read own punches and correction history for a month",
+        "tags": [
+          "Staff portal"
+        ]
+      }
+    },
+    "/api/v1/staff/me/punches": {
+      "post": {
+        "operationId": "StaffController_punch",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PunchDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Punch in or out with one-time GPS radius verification",
+        "tags": [
+          "Staff portal"
+        ]
+      }
+    },
+    "/api/v1/staff/me/corrections": {
+      "post": {
+        "operationId": "StaffController_correction",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Request an attendance correction with an attempted time and reason",
+        "tags": [
+          "Staff portal"
+        ]
+      }
+    },
+    "/api/v1/staff/me/breaks/start": {
+      "post": {
+        "operationId": "StaffController_startBreak",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartBreakDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Start a configured break using server time",
+        "tags": [
+          "Staff portal"
+        ]
+      }
+    },
+    "/api/v1/staff/me/breaks/end": {
+      "post": {
+        "operationId": "StaffController_endBreak",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "End a break using server time and configured limits",
+        "tags": [
+          "Staff portal"
+        ]
+      }
+    },
+    "/api/v1/shop/staff": {
+      "get": {
+        "operationId": "ShopStaffController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List staff accounts for the authenticated shop",
+        "tags": [
+          "Shop staff"
+        ]
+      },
+      "post": {
+        "operationId": "ShopStaffController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateStaffDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a staff account and issue one-time credentials",
+        "tags": [
+          "Shop staff"
+        ]
+      }
+    },
+    "/api/v1/shop/staff/{staffId}": {
+      "patch": {
+        "operationId": "ShopStaffController_update",
+        "parameters": [
+          {
+            "name": "staffId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStaffDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update a staff profile, role, overrides or schedule",
+        "tags": [
+          "Shop staff"
+        ]
+      }
+    },
+    "/api/v1/shop/staff/{staffId}/credentials/reset": {
+      "post": {
+        "operationId": "ShopStaffController_reset",
+        "parameters": [
+          {
+            "name": "staffId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reset staff credentials and revoke active sessions",
+        "tags": [
+          "Shop staff"
+        ]
+      }
+    },
+    "/api/v1/shop/staff/roles": {
+      "get": {
+        "operationId": "ShopStaffController_roles",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Shop staff"
+        ]
+      },
+      "post": {
+        "operationId": "ShopStaffController_createRole",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateStaffRoleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Shop staff"
+        ]
+      }
+    },
+    "/api/v1/shop/staff/roles/{roleId}": {
+      "patch": {
+        "operationId": "ShopStaffController_updateRole",
+        "parameters": [
+          {
+            "name": "roleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStaffRoleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Shop staff"
+        ]
+      }
+    },
+    "/api/v1/shop/staff/attendance": {
+      "get": {
+        "operationId": "ShopStaffController_attendance",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Shop staff"
+        ]
+      }
+    },
+    "/api/v1/shop/staff/attendance/corrections/{id}/decision": {
+      "post": {
+        "operationId": "ShopStaffController_decideCorrection",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Shop staff"
+        ]
+      }
+    },
+    "/api/v1/shop/staff/attendance/breaks/{id}/decision": {
+      "post": {
+        "operationId": "ShopStaffController_decideBreak",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BreakDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Shop staff"
+        ]
+      }
+    },
+    "/api/v1/shop/staff/attendance/location": {
+      "get": {
+        "operationId": "ShopStaffController_location",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Shop staff"
+        ]
+      },
+      "put": {
+        "operationId": "ShopStaffController_setLocation",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Shop staff"
+        ]
+      }
+    },
+    "/api/v1/shop/staff/leave-types": {
+      "get": {
+        "operationId": "ShopStaffController_leaveTypes",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Shop staff"
+        ]
+      },
+      "post": {
+        "operationId": "ShopStaffController_createLeaveType",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLeaveTypeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Shop staff"
+        ]
+      }
+    },
+    "/api/v1/shop/staff/leave-types/{typeId}": {
+      "patch": {
+        "operationId": "ShopStaffController_updateLeaveType",
+        "parameters": [
+          {
+            "name": "typeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLeaveTypeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Shop staff"
+        ]
+      }
+    },
+    "/api/v1/shop/staff/leave": {
+      "get": {
+        "operationId": "ShopStaffController_leave",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Shop staff"
+        ]
+      }
+    },
+    "/api/v1/shop/staff/{staffId}/leave-balances": {
+      "get": {
+        "operationId": "ShopStaffController_leaveBalances",
+        "parameters": [
+          {
+            "name": "staffId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Shop staff"
+        ]
+      }
+    },
+    "/api/v1/shop/staff/{staffId}/leave-types/{leaveTypeId}/allowance": {
+      "put": {
+        "operationId": "ShopStaffController_setLeaveAllowance",
+        "parameters": [
+          {
+            "name": "staffId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "leaveTypeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffLeaveAllowanceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Shop staff"
+        ]
+      }
+    },
+    "/api/v1/shop/staff/leave/{requestId}/decision": {
+      "post": {
+        "operationId": "ShopStaffController_decideLeave",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaveDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Shop staff"
+        ]
+      }
+    },
+    "/api/v1/suppliers": {
+      "get": {
+        "operationId": "SupplierController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "default": 20,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List suppliers and current signed balances",
+        "tags": [
+          "Suppliers"
+        ]
+      },
+      "post": {
+        "operationId": "SupplierController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSupplierDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a supplier profile and opening balance",
+        "tags": [
+          "Suppliers"
+        ]
+      }
+    },
+    "/api/v1/suppliers/{supplierId}": {
+      "patch": {
+        "operationId": "SupplierController_update",
+        "parameters": [
+          {
+            "name": "supplierId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSupplierDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update a supplier profile",
+        "tags": [
+          "Suppliers"
+        ]
+      },
+      "get": {
+        "operationId": "SupplierController_get",
+        "parameters": [
+          {
+            "name": "supplierId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read a supplier balance, purchases and history",
+        "tags": [
+          "Suppliers"
+        ]
+      }
+    },
+    "/api/v1/suppliers/{supplierId}/purchases": {
+      "post": {
+        "operationId": "SupplierController_purchase",
+        "parameters": [
+          {
+            "name": "supplierId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSupplierPurchaseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record a supplier purchase and receive stock",
+        "tags": [
+          "Suppliers"
+        ]
+      }
+    },
+    "/api/v1/suppliers/{supplierId}/payments": {
+      "post": {
+        "operationId": "SupplierController_payment",
+        "parameters": [
+          {
+            "name": "supplierId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordSupplierPaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record a payment and allocate it to open purchases",
+        "tags": [
+          "Suppliers"
+        ]
+      }
+    },
+    "/api/v1/supplier-purchases": {
+      "post": {
+        "operationId": "SupplierPurchaseController_createUnnamed",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSupplierPurchaseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record an unnamed cash purchase and receive stock",
+        "tags": [
+          "Supplier purchases"
+        ]
+      }
+    },
+    "/api/v1/supplier-returns": {
+      "post": {
+        "operationId": "SupplierReturnController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSupplierReturnDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Quarantine stock for a supplier claim",
+        "tags": [
+          "Supplier returns"
+        ]
+      }
+    },
+    "/api/v1/supplier-returns/{returnId}": {
+      "get": {
+        "operationId": "SupplierReturnController_get",
+        "parameters": [
+          {
+            "name": "returnId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read supplier return quantities and settlements",
+        "tags": [
+          "Supplier returns"
+        ]
+      }
+    },
+    "/api/v1/supplier-returns/{returnId}/handover": {
+      "post": {
+        "operationId": "SupplierReturnController_handover",
+        "parameters": [
+          {
+            "name": "returnId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandoverSupplierReturnDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record physical handover to the supplier",
+        "tags": [
+          "Supplier returns"
+        ]
+      }
+    },
+    "/api/v1/supplier-returns/{returnId}/settlements": {
+      "post": {
+        "operationId": "SupplierReturnController_settle",
+        "parameters": [
+          {
+            "name": "returnId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSupplierReturnSettlementDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record a supplier refund, credit, replacement or rejection",
+        "tags": [
+          "Supplier returns"
+        ]
+      }
+    },
+    "/api/v1/supplier-returns/{returnId}/replacements": {
+      "post": {
+        "operationId": "SupplierReturnController_receiveReplacement",
+        "parameters": [
+          {
+            "name": "returnId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiveSupplierReplacementDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Receive replacement stock from an approved supplier claim",
+        "tags": [
+          "Supplier returns"
+        ]
+      }
+    },
+    "/api/v1/shop/khata/customers": {
+      "get": {
+        "operationId": "KhataController_listCustomers",
+        "parameters": [
+          {
+            "name": "search",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List shop Khata profiles and current balances",
+        "tags": [
+          "Customer Khata"
+        ]
+      },
+      "post": {
+        "operationId": "KhataController_createCustomer",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateKhataCustomerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      }
+    },
+    "/api/v1/shop/khata/customers/{id}": {
+      "get": {
+        "operationId": "KhataController_getCustomer",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      },
+      "patch": {
+        "operationId": "KhataController_updateCustomer",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateKhataCustomerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      }
+    },
+    "/api/v1/shop/khata/customers/{id}/link-online": {
+      "post": {
+        "operationId": "KhataController_linkOnlineCustomer",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkOnlineCustomerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      }
+    },
+    "/api/v1/shop/khata/customers/{id}/opening-balance": {
+      "post": {
+        "operationId": "KhataController_openingBalance",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpeningBalanceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      }
+    },
+    "/api/v1/shop/khata/customers/{id}/statement": {
+      "get": {
+        "operationId": "KhataController_statement",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      }
+    },
+    "/api/v1/shop/khata/customers/{id}/merge-requests": {
+      "post": {
+        "operationId": "KhataController_requestMerge",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      }
+    },
+    "/api/v1/shop/khata/merge-requests": {
+      "get": {
+        "operationId": "KhataController_listMergeRequests",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      }
+    },
+    "/api/v1/shop/khata/merge-requests/{id}/approve": {
+      "post": {
+        "operationId": "KhataController_approveMerge",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      }
+    },
+    "/api/v1/shop/khata/credit-approvals/{id}/approve-pin": {
+      "post": {
+        "operationId": "KhataController_approveCreditWithPin",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditPinApprovalDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      }
+    },
+    "/api/v1/shop/khata/credit-approvals/{id}": {
+      "get": {
+        "operationId": "KhataController_getCreditApproval",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      }
+    },
+    "/api/v1/shop/khata/owner-pin": {
+      "get": {
+        "operationId": "KhataController_ownerPinStatus",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      },
+      "post": {
+        "operationId": "KhataController_setOwnerPin",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerPinDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      }
+    },
+    "/api/v1/shop/khata/merge-requests/{id}/reject": {
+      "post": {
+        "operationId": "KhataController_rejectMerge",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      }
+    },
+    "/api/v1/shop/khata/credit-approvals": {
+      "post": {
+        "operationId": "KhataController_requestCreditApproval",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditApprovalRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      }
+    },
+    "/api/v1/shop/khata/credit-approvals/{id}/approve": {
+      "post": {
+        "operationId": "KhataController_approveCredit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      }
+    },
+    "/api/v1/shop/khata/credit-approvals/{id}/reject": {
+      "post": {
+        "operationId": "KhataController_rejectCredit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      }
+    },
+    "/api/v1/shop/khata/collections": {
+      "post": {
+        "operationId": "KhataController_collect",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      }
+    },
+    "/api/v1/shop/khata/invoices/{id}": {
+      "get": {
+        "operationId": "KhataController_getInvoice",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      }
+    },
+    "/api/v1/shop/khata/invoices/{id}/returns": {
+      "post": {
+        "operationId": "KhataController_returnInvoice",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      }
+    },
+    "/api/v1/shop/khata/reports/outstanding": {
+      "get": {
+        "operationId": "KhataController_outstanding",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Khata"
+        ]
+      }
+    },
+    "/api/v1/registers": {
+      "get": {
+        "operationId": "RegisterController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Registers"
+        ]
+      },
+      "post": {
+        "operationId": "RegisterController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRegisterDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Registers"
+        ]
+      }
+    },
+    "/api/v1/registers/{registerId}": {
+      "patch": {
+        "operationId": "RegisterController_update",
+        "parameters": [
+          {
+            "name": "registerId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRegisterDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Registers"
+        ]
+      }
+    },
+    "/api/v1/registers/{registerId}/shifts": {
+      "post": {
+        "operationId": "RegisterController_openShift",
+        "parameters": [
+          {
+            "name": "registerId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenShiftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Registers"
+        ]
+      }
+    },
+    "/api/v1/register-shifts/{shiftId}/movements": {
+      "get": {
+        "operationId": "RegisterController_movements",
+        "parameters": [
+          {
+            "name": "shiftId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Registers"
+        ]
+      }
+    },
+    "/api/v1/register-shifts/{shiftId}/close": {
+      "post": {
+        "operationId": "RegisterController_closeShift",
+        "parameters": [
+          {
+            "name": "shiftId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseShiftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Registers"
+        ]
+      }
+    },
+    "/api/v1/register-shifts/{shiftId}/handover": {
+      "post": {
+        "operationId": "RegisterController_handover",
+        "parameters": [
+          {
+            "name": "shiftId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandoverDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Registers"
+        ]
+      }
+    },
+    "/api/v1/cash-handovers/{handoverId}/receive": {
+      "post": {
+        "operationId": "RegisterController_receiveHandover",
+        "parameters": [
+          {
+            "name": "handoverId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiveHandoverDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Registers"
+        ]
+      }
+    },
+    "/api/v1/register-reconciliation": {
+      "get": {
+        "operationId": "RegisterController_reconciliation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Registers"
+        ]
+      }
+    },
+    "/api/v1/register-reconciliation/{entityId}/review": {
+      "post": {
+        "operationId": "RegisterController_review",
+        "parameters": [
+          {
+            "name": "entityId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewReconciliationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Registers"
+        ]
+      }
+    },
+    "/api/v1/expenses/categories": {
+      "get": {
+        "operationId": "ExpenseController_categories",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Expenses"
+        ]
+      },
+      "post": {
+        "operationId": "ExpenseController_createCategory",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateExpenseCategoryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Expenses"
+        ]
+      }
+    },
+    "/api/v1/expenses/categories/{categoryId}": {
+      "patch": {
+        "operationId": "ExpenseController_updateCategory",
+        "parameters": [
+          {
+            "name": "categoryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExpenseCategoryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Expenses"
+        ]
+      }
+    },
+    "/api/v1/expenses": {
+      "get": {
+        "operationId": "ExpenseController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Expenses"
+        ]
+      },
+      "post": {
+        "operationId": "ExpenseController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateExpenseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Expenses"
+        ]
+      }
+    },
+    "/api/v1/expenses/{expenseId}/review": {
+      "post": {
+        "operationId": "ExpenseController_review",
+        "parameters": [
+          {
+            "name": "expenseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewExpenseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Expenses"
+        ]
+      }
+    },
+    "/api/v1/expenses/{expenseId}/pay": {
+      "post": {
+        "operationId": "ExpenseController_pay",
+        "parameters": [
+          {
+            "name": "expenseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayExpenseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Expenses"
+        ]
+      }
+    },
+    "/api/v1/expenses/{expenseId}/recover": {
+      "post": {
+        "operationId": "ExpenseController_recover",
+        "parameters": [
+          {
+            "name": "expenseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoverExpenseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Expenses"
+        ]
+      }
+    },
+    "/api/v1/expenses/{expenseId}/attachments": {
+      "post": {
+        "operationId": "ExpenseController_uploadAttachment",
+        "parameters": [
+          {
+            "name": "expenseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Expenses"
+        ]
+      }
+    },
+    "/api/v1/expenses/{expenseId}/attachments/{attachmentId}": {
+      "get": {
+        "operationId": "ExpenseController_downloadAttachment",
+        "parameters": [
+          {
+            "name": "expenseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attachmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Expenses"
+        ]
+      }
+    },
+    "/api/v1/waiter-balances": {
+      "get": {
+        "operationId": "WaiterBalanceController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Waiter cash"
+        ]
+      }
+    },
+    "/api/v1/waiter-balances/{waiterId}/handovers": {
+      "post": {
+        "operationId": "WaiterBalanceController_handover",
+        "parameters": [
+          {
+            "name": "waiterId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWaiterHandoverDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Waiter cash"
+        ]
+      }
+    },
+    "/api/v1/waiter-handovers/{handoverId}/verify": {
+      "post": {
+        "operationId": "WaiterHandoverController_verify",
+        "parameters": [
+          {
+            "name": "handoverId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyWaiterHandoverDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Waiter cash"
+        ]
+      }
+    },
+    "/api/v1/pos/settings": {
+      "get": {
+        "operationId": "PosController_settings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "POS"
+        ]
+      },
+      "patch": {
+        "operationId": "PosController_updateSettings",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePosSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "POS"
+        ]
+      }
+    },
+    "/api/v1/pos/items": {
+      "get": {
+        "operationId": "PosController_items",
+        "parameters": [
+          {
+            "name": "q",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "POS"
+        ]
+      }
+    },
+    "/api/v1/pos/held-bills": {
+      "get": {
+        "operationId": "PosController_held",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "POS"
+        ]
+      },
+      "post": {
+        "operationId": "PosController_hold",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePosSaleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "POS"
+        ]
+      }
+    },
+    "/api/v1/pos/held-bills/{saleId}/resume": {
+      "post": {
+        "operationId": "PosController_resume",
+        "parameters": [
+          {
+            "name": "saleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "POS"
+        ]
+      }
+    },
+    "/api/v1/pos/held-bills/{saleId}/checkout": {
+      "post": {
+        "operationId": "PosController_checkoutHeld",
+        "parameters": [
+          {
+            "name": "saleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutHeldDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "POS"
+        ]
+      }
+    },
+    "/api/v1/pos/held-bills/{saleId}": {
+      "delete": {
+        "operationId": "PosController_cancel",
+        "parameters": [
+          {
+            "name": "saleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "POS"
+        ]
+      }
+    },
+    "/api/v1/pos/sales": {
+      "get": {
+        "operationId": "PosController_sales",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "POS"
+        ]
+      },
+      "post": {
+        "operationId": "PosController_checkout",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePosSaleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "POS"
+        ]
+      }
+    },
+    "/api/v1/pos/sales/{saleId}": {
+      "get": {
+        "operationId": "PosController_sale",
+        "parameters": [
+          {
+            "name": "saleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "POS"
+        ]
+      }
+    },
+    "/api/v1/pos/sales/{saleId}/returns": {
+      "post": {
+        "operationId": "PosController_returnSale",
+        "parameters": [
+          {
+            "name": "saleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnPosSaleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "POS"
+        ]
+      }
+    },
+    "/api/v1/pos/sales/{saleId}/exchanges": {
+      "post": {
+        "operationId": "PosController_exchange",
+        "parameters": [
+          {
+            "name": "saleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExchangePosSaleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "POS"
+        ]
+      }
+    },
+    "/api/v1/pos/customers/{customerId}/collections": {
+      "post": {
+        "operationId": "PosController_collect",
+        "parameters": [
+          {
+            "name": "customerId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectPosSaleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "POS"
+        ]
+      }
+    },
+    "/api/v1/shop/kitchen/settings": {
+      "get": {
+        "operationId": "KitchenController_settings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Kitchen"
+        ]
+      },
+      "patch": {
+        "operationId": "KitchenController_updateSettings",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateKitchenSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Kitchen"
+        ]
+      }
+    },
+    "/api/v1/shop/kitchen/tickets": {
+      "get": {
+        "operationId": "KitchenController_listTickets",
+        "parameters": [
+          {
+            "name": "state",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sourceType",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Kitchen"
+        ]
+      }
+    },
+    "/api/v1/shop/kitchen/tickets/{ticketId}": {
+      "get": {
+        "operationId": "KitchenController_ticket",
+        "parameters": [
+          {
+            "name": "ticketId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Kitchen"
+        ]
+      }
+    },
+    "/api/v1/shop/kitchen/tickets/{ticketId}/print": {
+      "get": {
+        "operationId": "KitchenController_printTicket",
+        "parameters": [
+          {
+            "name": "ticketId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Kitchen"
+        ]
+      }
+    },
+    "/api/v1/shop/kitchen/tickets/{ticketId}/state": {
+      "patch": {
+        "operationId": "KitchenController_updateTicketState",
+        "parameters": [
+          {
+            "name": "ticketId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketStateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Kitchen"
+        ]
+      }
+    },
+    "/api/v1/shop/tables/areas": {
+      "get": {
+        "operationId": "TableController_areas",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      },
+      "post": {
+        "operationId": "TableController_createArea",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiningAreaDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/tables/areas/{areaId}": {
+      "patch": {
+        "operationId": "TableController_updateArea",
+        "parameters": [
+          {
+            "name": "areaId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiningAreaDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/tables": {
+      "get": {
+        "operationId": "TableController_tables",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      },
+      "post": {
+        "operationId": "TableController_createTable",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiningTableDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/tables/{tableId}": {
+      "patch": {
+        "operationId": "TableController_updateTable",
+        "parameters": [
+          {
+            "name": "tableId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiningTableDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/tables/{tableId}/sessions": {
+      "post": {
+        "operationId": "TableController_openTable",
+        "parameters": [
+          {
+            "name": "tableId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenTableDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/table-sessions/{sessionId}": {
+      "get": {
+        "operationId": "TableController_session",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/table-sessions/{sessionId}/items": {
+      "post": {
+        "operationId": "TableController_addItems",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddTableItemsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/table-sessions/{sessionId}/items/{itemId}/cancel": {
+      "post": {
+        "operationId": "TableController_cancelTableItem",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "itemId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelTableItemDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/table-sessions/{sessionId}/waiter": {
+      "patch": {
+        "operationId": "TableController_assignWaiter",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignWaiterDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/table-sessions/{sessionId}/assign-me": {
+      "post": {
+        "operationId": "TableController_assignCurrentWaiter",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/table-sessions/{sessionId}/transfer": {
+      "post": {
+        "operationId": "TableController_transfer",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferTableDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/table-sessions/{sessionId}/merge": {
+      "post": {
+        "operationId": "TableController_merge",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeTableDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/table-sessions/{sessionId}/provisional-bill": {
+      "get": {
+        "operationId": "TableController_provisionalBill",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/table-sessions/{sessionId}/splits": {
+      "post": {
+        "operationId": "TableController_splits",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBillSplitsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/table-sessions/{sessionId}/shares/{shareId}/payments": {
+      "post": {
+        "operationId": "TableController_payShare",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "shareId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharePaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/table-sessions/{sessionId}/shares/{shareId}/payments/{paymentId}/confirm": {
+      "post": {
+        "operationId": "TableController_confirmSharePayment",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "shareId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "paymentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmSharePaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/table-sessions/{sessionId}/request-bill": {
+      "post": {
+        "operationId": "TableController_requestBill",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/table-sessions/{sessionId}/close": {
+      "post": {
+        "operationId": "TableController_close",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/waiter/my-tables": {
+      "get": {
+        "operationId": "TableController_myTables",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/waiter/history": {
+      "get": {
+        "operationId": "TableController_myHistory",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/reports/daily": {
+      "get": {
+        "operationId": "ReportingController_daily",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "date",
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "date",
+              "example": "2027-01-06",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Shop reports"
         ]
       }
     },
@@ -1712,6 +6425,52 @@
         "parameters": [],
         "responses": {
           "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customers"
+        ]
+      }
+    },
+    "/api/v1/customers/me/cart": {
+      "get": {
+        "operationId": "CustomerController_cart",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customers"
+        ]
+      },
+      "post": {
+        "operationId": "CustomerController_saveCart",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveCartDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
             "description": ""
           }
         },
@@ -2769,246 +7528,6 @@
           "Dashboard statistics"
         ]
       }
-    },
-    "/api/v1/shop-models": {
-      "get": {
-        "operationId": "ShopModelController_list",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "List business models and their feature defaults",
-        "tags": [
-          "Shop models"
-        ]
-      },
-      "post": {
-        "operationId": "ShopModelController_create",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ShopModelDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Create a business model",
-        "tags": [
-          "Shop models"
-        ]
-      }
-    },
-    "/api/v1/shop-models/{id}": {
-      "patch": {
-        "operationId": "ShopModelController_update",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ShopModelDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Edit business model defaults",
-        "tags": [
-          "Shop models"
-        ]
-      }
-    },
-    "/api/v1/shops/me/features": {
-      "get": {
-        "operationId": "ShopFeatureController_own",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Read effective feature access for the signed-in shop",
-        "tags": [
-          "Shop features"
-        ]
-      },
-      "patch": {
-        "operationId": "ShopFeatureController_updateOwn",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ShopFeatureOverridesDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Set or reset shop feature overrides",
-        "tags": [
-          "Shop features"
-        ]
-      }
-    },
-    "/api/v1/shops/{shopId}/features": {
-      "get": {
-        "operationId": "ShopFeatureController_get",
-        "parameters": [
-          {
-            "name": "shopId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Read effective feature access for a shop (super admin)",
-        "tags": [
-          "Shop features"
-        ]
-      },
-      "patch": {
-        "operationId": "ShopFeatureController_update",
-        "parameters": [
-          {
-            "name": "shopId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ShopFeatureOverridesDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Set or reset shop feature overrides (super admin)",
-        "tags": [
-          "Shop features"
-        ]
-      }
-    },
-    "/api/v1/shops/{shopId}/business-model": {
-      "patch": {
-        "operationId": "ShopFeatureController_assignModel",
-        "parameters": [
-          {
-            "name": "shopId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AssignShopModelDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Assign or clear a shop business model",
-        "tags": [
-          "Shop features"
-        ]
-      }
     }
   },
   "info": {
@@ -3112,14 +7631,6 @@
           "accentColor": {
             "type": "string"
           },
-          "storeTheme": {
-            "type": "string",
-            "enum": [
-              "restaurant",
-              "grocery",
-              "electronics"
-            ]
-          },
           "address": {
             "type": "string"
           },
@@ -3199,7 +7710,8 @@
             "enum": [
               "restaurant",
               "grocery",
-              "electronics"
+              "electronics",
+              "pansari"
             ]
           },
           "address": {
@@ -3285,6 +7797,1029 @@
         "required": [
           "name"
         ]
+      },
+      "OperatingPolicyDto": {
+        "type": "object",
+        "properties": {
+          "cutoff_minutes": {
+            "type": "object",
+            "nullable": true
+          },
+          "reserve_minutes": {
+            "type": "object",
+            "nullable": true
+          },
+          "hold_minutes": {
+            "type": "object",
+            "nullable": true
+          },
+          "deduct_at": {
+            "type": "object",
+            "nullable": true
+          },
+          "below_cost": {
+            "type": "object",
+            "nullable": true
+          },
+          "allow_shortage": {
+            "type": "object",
+            "nullable": true
+          }
+        }
+      },
+      "ShopModelDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "example": "fast_food"
+          },
+          "name": {
+            "type": "string",
+            "example": "Fast Food"
+          },
+          "description": {
+            "type": "object",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "features": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "example": {
+              "onlineOrders": true,
+              "pos": true,
+              "inventory": true
+            }
+          }
+        }
+      },
+      "ShopFeatureOverridesDto": {
+        "type": "object",
+        "properties": {
+          "overrides": {
+            "type": "object",
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "example": {
+              "pos": true,
+              "kitchenDisplay": null
+            }
+          }
+        },
+        "required": [
+          "overrides"
+        ]
+      },
+      "AssignShopModelDto": {
+        "type": "object",
+        "properties": {
+          "businessModelId": {
+            "type": "object",
+            "nullable": true,
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "businessModelId"
+        ]
+      },
+      "PackDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "units": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "units"
+        ]
+      },
+      "IngredientDto": {
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "itemId",
+          "quantity"
+        ]
+      },
+      "ItemDto": {
+        "type": "object",
+        "properties": {
+          "barcode": {
+            "type": "string"
+          },
+          "plu": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "minimum": {
+            "type": "number"
+          },
+          "quickQuantities": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "lowStock": {
+            "type": "object"
+          },
+          "onlineEnabled": {
+            "type": "boolean"
+          },
+          "posEnabled": {
+            "type": "boolean"
+          },
+          "posPriceMinor": {
+            "type": "number"
+          },
+          "costMode": {
+            "type": "string"
+          },
+          "manualCostMinor": {
+            "type": "object"
+          },
+          "pausedUntil": {
+            "type": "object"
+          },
+          "pausedIndefinitely": {
+            "type": "boolean"
+          },
+          "packs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackDto"
+            }
+          },
+          "ingredients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IngredientDto"
+            }
+          }
+        },
+        "required": [
+          "unit",
+          "kind",
+          "minimum",
+          "quickQuantities",
+          "onlineEnabled",
+          "posEnabled",
+          "posPriceMinor",
+          "costMode",
+          "pausedIndefinitely",
+          "packs",
+          "ingredients"
+        ]
+      },
+      "MovementDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "quantityDelta": {
+            "type": "number"
+          },
+          "valueDeltaMinor": {
+            "type": "number"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "expiresOn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "productId",
+          "kind",
+          "quantityDelta",
+          "valueDeltaMinor",
+          "reference"
+        ]
+      },
+      "StaffLoginDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "ChangeStaffPasswordDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "PunchDto": {
+        "type": "object",
+        "properties": {
+          "startNextShift": {
+            "type": "boolean"
+          },
+          "latitude": {
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "CorrectionRequestDto": {
+        "type": "object",
+        "properties": {
+          "originalPunchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "punchType": {
+            "type": "string",
+            "enum": [
+              "clock_in",
+              "clock_out"
+            ]
+          },
+          "attemptedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          },
+          "latitude": {
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "punchType",
+          "attemptedAt",
+          "reason"
+        ]
+      },
+      "StartBreakDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "LeaveRequestDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CreateStaffDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "UpdateStaffDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CreateStaffRoleDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "UpdateStaffRoleDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CorrectionDecisionDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision"
+        ]
+      },
+      "BreakDecisionDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "LocationSettingsDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CreateLeaveTypeDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "UpdateLeaveTypeDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "StaffLeaveAllowanceDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "LeaveDecisionDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CreateSupplierDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "openingBalanceMinor": {
+            "type": "number",
+            "description": "Signed balance in PKR paisa."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "UpdateSupplierDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "object"
+          },
+          "notes": {
+            "type": "object"
+          }
+        }
+      },
+      "SupplierPurchaseLineDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "totalMinor": {
+            "type": "number",
+            "description": "Line cost in PKR paisa."
+          },
+          "expiresOn": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [
+          "productId",
+          "quantity",
+          "totalMinor"
+        ]
+      },
+      "CreateSupplierPurchaseDto": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": "string"
+          },
+          "purchasedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupplierPurchaseLineDto"
+            }
+          }
+        },
+        "required": [
+          "reference",
+          "lines"
+        ]
+      },
+      "RecordSupplierPaymentDto": {
+        "type": "object",
+        "properties": {
+          "amountMinor": {
+            "type": "number"
+          },
+          "paidAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "method": {
+            "type": "string",
+            "default": "cash"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "amountMinor"
+        ]
+      },
+      "SupplierReturnLineDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "productId",
+          "quantity"
+        ]
+      },
+      "CreateSupplierReturnDto": {
+        "type": "object",
+        "properties": {
+          "supplierId": {
+            "type": "string"
+          },
+          "purchaseId": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupplierReturnLineDto"
+            }
+          }
+        },
+        "required": [
+          "supplierId",
+          "reason",
+          "lines"
+        ]
+      },
+      "SupplierReturnHandoverLineDto": {
+        "type": "object",
+        "properties": {
+          "lineId": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "lineId",
+          "quantity"
+        ]
+      },
+      "HandoverSupplierReturnDto": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupplierReturnHandoverLineDto"
+            }
+          }
+        },
+        "required": [
+          "lines"
+        ]
+      },
+      "CreateSupplierReturnSettlementDto": {
+        "type": "object",
+        "properties": {
+          "lineId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "replacement",
+              "refund",
+              "credit",
+              "rejected"
+            ]
+          },
+          "quantity": {
+            "type": "number",
+            "description": "Required for replacement. For rejection, use zero to release an unhanded claim."
+          },
+          "amountMinor": {
+            "type": "number",
+            "description": "Required for refund and credit, in PKR paisa."
+          },
+          "reference": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lineId",
+          "kind"
+        ]
+      },
+      "ReceiveSupplierReplacementDto": {
+        "type": "object",
+        "properties": {
+          "settlementId": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "totalMinor": {
+            "type": "number",
+            "description": "Replacement stock value in PKR paisa."
+          },
+          "reference": {
+            "type": "string"
+          },
+          "expiresOn": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [
+          "settlementId",
+          "quantity",
+          "totalMinor",
+          "reference"
+        ]
+      },
+      "CreateKhataCustomerDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "object",
+            "nullable": true
+          },
+          "creditLimitMinor": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Integer paisa"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "UpdateKhataCustomerDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "object",
+            "nullable": true
+          },
+          "creditLimitMinor": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Integer paisa"
+          }
+        }
+      },
+      "LinkOnlineCustomerDto": {
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "customerId"
+        ]
+      },
+      "OpeningBalanceDto": {
+        "type": "object",
+        "properties": {
+          "side": {
+            "type": "string",
+            "enum": [
+              "debit",
+              "credit"
+            ]
+          },
+          "amountMinor": {
+            "type": "number",
+            "minimum": 1,
+            "description": "Integer paisa"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "side",
+          "amountMinor",
+          "reason"
+        ]
+      },
+      "MergeRequestDto": {
+        "type": "object",
+        "properties": {
+          "targetCustomerId": {
+            "type": "string"
+          },
+          "verificationNote": {
+            "type": "string",
+            "description": "Identity verification performed before requesting the merge"
+          }
+        },
+        "required": [
+          "targetCustomerId",
+          "verificationNote"
+        ]
+      },
+      "MergeDecisionDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "CreditPinApprovalDto": {
+        "type": "object",
+        "properties": {
+          "pin": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 6,
+            "pattern": "^\\d{6}$"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pin"
+        ]
+      },
+      "OwnerPinDto": {
+        "type": "object",
+        "properties": {
+          "pin": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 6,
+            "pattern": "^\\d{6}$"
+          },
+          "currentPin": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 6,
+            "pattern": "^\\d{6}$"
+          }
+        },
+        "required": [
+          "pin"
+        ]
+      },
+      "CreateCreditSaleItemDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number",
+            "minimum": 1
+          },
+          "netMinor": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Net line total in integer paisa"
+          }
+        },
+        "required": [
+          "name",
+          "quantity",
+          "netMinor"
+        ]
+      },
+      "CreditApprovalRequestDto": {
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "type": "string"
+          },
+          "invoiceRef": {
+            "type": "string"
+          },
+          "totalMinor": {
+            "type": "number",
+            "minimum": 1,
+            "description": "Invoice total in integer paisa"
+          },
+          "collectedMinor": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Amount settled outside Khata in integer paisa"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreateCreditSaleItemDto"
+            }
+          },
+          "applyAdvance": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "customerId",
+          "invoiceRef",
+          "totalMinor",
+          "collectedMinor",
+          "items",
+          "reason"
+        ]
+      },
+      "CollectionDto": {
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "type": "string"
+          },
+          "amountMinor": {
+            "type": "number",
+            "minimum": 1,
+            "description": "Integer paisa"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "cash",
+              "online",
+              "qr"
+            ],
+            "default": "cash"
+          },
+          "invoiceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "confirmExcessAllocation": {
+            "type": "boolean",
+            "description": "Confirm allocation of selected-invoice excess to other debt before creating any advance"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "customerId",
+          "amountMinor"
+        ]
+      },
+      "ReturnLineDto": {
+        "type": "object",
+        "properties": {
+          "invoiceItemId": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number",
+            "minimum": 1
+          },
+          "disposition": {
+            "type": "string",
+            "enum": [
+              "resellable",
+              "supplier_claim",
+              "wastage"
+            ]
+          }
+        },
+        "required": [
+          "invoiceItemId",
+          "quantity",
+          "disposition"
+        ]
+      },
+      "ReturnDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReturnLineDto"
+            }
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "reason"
+        ]
+      },
+      "CreateRegisterDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "UpdateRegisterDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "OpenShiftDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CloseShiftDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "HandoverDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "ReceiveHandoverDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "ReviewReconciliationDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CreateExpenseCategoryDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "UpdateExpenseCategoryDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CreateExpenseDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "ReviewExpenseDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "PayExpenseDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "RecoverExpenseDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CreateWaiterHandoverDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "VerifyWaiterHandoverDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "UpdatePosSettingsDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CreatePosSaleDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CheckoutHeldDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "ReturnPosSaleDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "ExchangePosSaleDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CollectPosSaleDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "UpdateKitchenSettingsDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "TicketStateDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "DiningAreaDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "DiningTableDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "OpenTableDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "AddTableItemsDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CancelTableItemDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "AssignWaiterDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "TransferTableDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "MergeTableDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CreateBillSplitsDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SharePaymentDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "ConfirmSharePaymentDto": {
+        "type": "object",
+        "properties": {}
       },
       "CreateCategoryDto": {
         "type": "object",
@@ -3405,6 +8940,53 @@
           "reason"
         ]
       },
+      "CartItemDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "unitPrice": {
+            "type": "number"
+          },
+          "prepTimeMinutes": {
+            "type": "number"
+          },
+          "image": {
+            "type": "string"
+          },
+          "previousUnitPrice": {
+            "type": "number"
+          },
+          "unavailable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "productId",
+          "quantity"
+        ]
+      },
+      "SaveCartDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CartItemDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
       "RequestOtpDto": {
         "type": "object",
         "properties": {}
@@ -3435,6 +9017,10 @@
           "productId": {
             "type": "string",
             "format": "uuid"
+          },
+          "amountMinor": {
+            "type": "number",
+            "description": "Requested price in paisa for a loose item"
           }
         },
         "required": [
@@ -3497,6 +9083,25 @@
           "uploadId"
         ]
       },
+      "RejectionWasteDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string"
+          },
+          "itemId": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "productId",
+          "itemId",
+          "quantity"
+        ]
+      },
       "OrderTransitionDto": {
         "type": "object",
         "properties": {
@@ -3511,6 +9116,12 @@
           "rejectionReason": {
             "type": "string",
             "maxLength": 1000
+          },
+          "waste": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RejectionWasteDto"
+            }
           }
         },
         "required": [
@@ -3543,73 +9154,6 @@
         },
         "required": [
           "action"
-        ]
-      },
-      "ShopModelDto": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string",
-            "example": "fast_food"
-          },
-          "name": {
-            "type": "string",
-            "example": "Fast Food"
-          },
-          "description": {
-            "type": "object",
-            "nullable": true,
-            "maxLength": 500
-          },
-          "features": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "boolean"
-            },
-            "example": {
-              "onlineOrders": true,
-              "pos": true,
-              "inventory": true
-            }
-          }
-        }
-      },
-      "ShopFeatureOverridesDto": {
-        "type": "object",
-        "properties": {
-          "overrides": {
-            "type": "object",
-            "additionalProperties": {
-              "oneOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "example": {
-              "pos": true,
-              "kitchenDisplay": null
-            }
-          }
-        },
-        "required": [
-          "overrides"
-        ]
-      },
-      "AssignShopModelDto": {
-        "type": "object",
-        "properties": {
-          "businessModelId": {
-            "type": "object",
-            "nullable": true,
-            "format": "uuid"
-          }
-        },
-        "required": [
-          "businessModelId"
         ]
       }
     }

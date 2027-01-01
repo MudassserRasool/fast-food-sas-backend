@@ -1,3 +1,4 @@
+import { InventoryModule } from '../inventory/inventory.module';
 import { PublicMenuController } from './public-menu.controller';
 import { StorageModule } from '../../core/storage/storage.module';
 import { CategoryModule } from '../category/category.module';
@@ -18,6 +19,7 @@ import { ShopFeatureModule } from '../shop-feature/shop-feature.module';
     CategoryModule,
     ShopModule,
     ShopFeatureModule,
+    InventoryModule,
   ],
   controllers: [ProductController, PublicMenuController],
   providers: [ProductService, ProductRepository],

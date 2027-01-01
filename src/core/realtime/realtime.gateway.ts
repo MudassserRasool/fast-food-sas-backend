@@ -12,16 +12,21 @@ import type { Server, Socket } from 'socket.io';
 import { PrismaClient } from '@prisma/client';
 
 export type RealtimeEventName =
+  | 'kitchen.ticket.updated'
+  | 'kitchen.ticket.ready'
   | 'order.created'
+  | 'order.review_overdue'
   | 'order.updated'
   | 'order.payment_updated'
   | 'otp.requested'
+  | 'shop.features_changed'
   | 'shop.state_changed';
 
 export interface RealtimePayload {
   shopId: string;
   toneId: string | null;
   orderId?: string;
+  ticketId?: string;
   requestId?: string;
   status?: string;
   paymentStatus?: string;
@@ -62,7 +67,7 @@ export class RealtimeGateway
   private readonly principalSockets = new Map<string, Set<string>>();
 
   constructor(
-    private readonly config: ConfigService,
+    config: ConfigService,
     private readonly database: PrismaClient,
   ) {
     this.secret = config.getOrThrow<string>('JWT_SECRET');
@@ -93,6 +98,7 @@ export class RealtimeGateway
       } else if (identity.kind === 'panel' && identity.shopId) {
         await client.join(this.shopRoom(identity.shopId));
       }
+      client.emit('session.ready');
     } catch {
       client.disconnect(true);
     }
@@ -135,7 +141,7 @@ export class RealtimeGateway
     if (!this.server) return;
     const safe = { ...payload };
     this.server.to(this.shopRoom(payload.shopId)).emit(event, safe);
-    if (payload.orderId)
+    if (payload.orderId && event !== 'order.review_overdue')
       this.server.to(this.orderRoom(payload.orderId)).emit(event, safe);
     if (event === 'shop.state_changed')
       this.server.to('platform:admins').emit(event, safe);

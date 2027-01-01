@@ -1,3 +1,6 @@
+import { KitchenService } from '../kitchen/kitchen.service';
+import { PosService } from '../pos/pos.service';
+import { OnlineStock, type WastePart } from '../inventory/online-stock';
 import {
   BadRequestException,
   ConflictException,
@@ -36,6 +39,8 @@ import {
   PaymentStatus,
 } from './order.constants';
 import { OrderRepository, type CheckoutUploadRecord } from './order.repository';
+import { orderPage, orderView } from './order-view';
+import { whatsappUrl } from './whatsapp-url';
 import { priceCheckout } from './checkout-pricing';
 import type { CheckoutDto } from './dto/checkout.dto';
 import type { ListOrdersDto } from './dto/list-orders.dto';
@@ -77,6 +82,9 @@ export class OrderService {
     private readonly config: ConfigService,
     private readonly realtime: RealtimeService,
     @Optional() private readonly shopFeatures?: ShopFeatureService,
+    @Optional() private readonly stock?: OnlineStock,
+    @Optional() private readonly pos?: PosService,
+    @Optional() private readonly kitchen?: KitchenService,
   ) {
     this.apiUrl = resolvePublicApiUrl(
       config.get<string>('PUBLIC_API_URL'),
@@ -87,7 +95,7 @@ export class OrderService {
   async uploadProof(
     slug: string,
     rawPhone: string,
-    name: string | undefined,
+    _name: string | undefined,
     file: { buffer: Buffer; mimetype: string; size: number } | undefined,
     identity?: CustomerIdentity,
   ) {
@@ -192,9 +200,15 @@ export class OrderService {
         productIds,
         context.manager,
       );
+      const config = await this.stock?.config(
+        shop.id,
+        productIds,
+        context.manager,
+      );
       const { lineItems, subtotalMinor, estimateMinutes } = priceCheckout(
         canonical.items,
         products,
+        config,
       );
       let upload: CheckoutUploadRecord | undefined;
       if (canonical.paymentMethod === PaymentMethod.Online) {
@@ -263,6 +277,14 @@ export class OrderService {
           context,
         );
       }
+      if (config)
+        await this.stock?.reserve(
+          context.manager,
+          shop.id,
+          String(order.id),
+          lineItems,
+          config,
+        );
       if (!identity)
         await this.customers.recordOrderCustomer(
           shop.id,
@@ -321,13 +343,14 @@ export class OrderService {
         guestAccessToken: guestToken,
         guestAccessExpiresAt: guestExpiresAt?.toISOString() ?? null,
         paymentProofUrl: proofUrl,
-        whatsappUrl: this.whatsappUrl(shop.whatsapp_number, {
+        whatsappUrl: whatsappUrl(shop.whatsapp_number, {
           orderNumber,
           name: canonical.name,
           phone: canonical.phone,
           paymentMethod: canonical.paymentMethod,
           lines: lineItems.map(({ product, quantity }) => ({
             name: product.name,
+            unit: config?.get(product.id)?.unit,
             quantity,
           })),
           totalMinor: subtotalMinor,
@@ -358,16 +381,104 @@ export class OrderService {
       from,
       to,
     });
-    return {
-      data: result.data.map((order) => this.orderView(order)),
-      meta: { page: query.page, limit: query.limit, total: result.total },
-    };
+    return orderPage(result, query.page, query.limit);
   }
 
   async getShopOrder(shopId: string, orderId: string) {
     const order = await this.repository.getOrder(shopId, orderId);
     if (!order) throw new NotFoundException('Order not found');
-    return this.detailView(shopId, order);
+    return {
+      ...(await this.detailView(shopId, order)),
+      ...((order.status as OrderStatus) === OrderStatus.InProgress
+        ? {
+            stockParts: ((await this.stock?.parts(shopId, orderId)) ?? []).map(
+              ({ productId, itemId, name, unit, quantity }) => ({
+                productId,
+                itemId,
+                name,
+                unit,
+                quantity,
+              }),
+            ),
+          }
+        : {}),
+    };
+  }
+
+  async expireReservation() {
+    if (!this.stock) return false;
+    const stock = this.stock;
+    return this.repository.transaction(async (context) => {
+      const tx = context.manager;
+      const [row] = await tx.$queryRaw<
+        {
+          shopId: string;
+          orderId: string;
+          payment: PaymentStatus;
+          revision: number;
+        }[]
+      >`
+        SELECT o.shop_id AS "shopId",o.id AS "orderId",o.payment_status AS payment,o.revision
+        FROM online_stock h JOIN orders o ON o.id=h.order_id AND o.shop_id=h.shop_id
+        WHERE h.state='held' AND h.expires_at<=now() AND o.status='pending'
+        ORDER BY h.expires_at LIMIT 1 FOR UPDATE OF o,h SKIP LOCKED`;
+      if (!row) return false;
+      const { shopId, orderId, payment } = row;
+      const review = payment === PaymentStatus.AwaitingConfirmation;
+      if (review || payment === PaymentStatus.Confirmed) {
+        await tx.$executeRaw`UPDATE online_stock SET expires_at=NULL,review_alerted_at=CASE WHEN ${review} THEN now() END WHERE shop_id=${shopId}::uuid AND order_id=${orderId}::uuid`;
+        if (!review) return true;
+      } else {
+        const reason = 'Stock reservation expired';
+        await stock.transition(
+          tx,
+          shopId,
+          orderId,
+          OrderStatus.Rejected,
+          null,
+          [],
+          reason,
+        );
+        await this.repository.updateOrder(
+          shopId,
+          orderId,
+          {
+            status: OrderStatus.Rejected,
+            rejection_reason: reason,
+            rejected_at: new Date(),
+          },
+          context,
+        );
+      }
+      await this.repository.audit(
+        {
+          shopId,
+          actorId: null,
+          actorType: 'system',
+          action: review
+            ? 'payment.review_overdue'
+            : 'order.reservation_expired',
+          entityType: 'order',
+          entityId: orderId,
+        },
+        context,
+      );
+      const toneId = await this.repository.toneForShop(shopId, tx);
+      context.afterCommit?.(() =>
+        this.realtime.publish(
+          review ? 'order.review_overdue' : 'order.updated',
+          {
+            shopId,
+            orderId,
+            toneId,
+            status: review ? 'pending' : 'rejected',
+            paymentStatus: payment,
+            revision: Number(row.revision) + (review ? 0 : 1),
+          },
+        ),
+      );
+      return true;
+    });
   }
 
   async transitionOrder(
@@ -376,6 +487,7 @@ export class OrderService {
     next: OrderStatus,
     rejectionReason: string | undefined,
     actorId: string,
+    waste?: WastePart[],
   ) {
     return this.repository.transaction(async (context) => {
       const order = await this.repository.getOrder(
@@ -394,6 +506,22 @@ export class OrderService {
         throw new ConflictException('Order status transition is not allowed');
       if (next === OrderStatus.Rejected && !rejectionReason?.trim())
         throw new BadRequestException('A rejection reason is required');
+      if (
+        waste?.length &&
+        (current !== OrderStatus.InProgress || next !== OrderStatus.Rejected)
+      )
+        throw new BadRequestException(
+          'Wastage requires an accepted order being rejected',
+        );
+      await this.stock?.transition(
+        context.manager,
+        shopId,
+        orderId,
+        next,
+        actorId,
+        waste,
+        rejectionReason,
+      );
       const fields: Record<string, unknown> = { status: next };
       if (next === OrderStatus.InProgress) fields.accepted_at = new Date();
       if (next === OrderStatus.Done) fields.completed_at = new Date();
@@ -402,6 +530,65 @@ export class OrderService {
         fields.rejection_reason = rejectionReason!.trim();
       }
       await this.repository.updateOrder(shopId, orderId, fields, context);
+      if (
+        this.kitchen &&
+        next === OrderStatus.InProgress &&
+        (await this.shopFeatures?.kitchenEnabled(shopId, context.manager))
+      ) {
+        const ticket = await this.kitchen.enqueueOnlineOrder(
+          shopId,
+          orderId,
+          actorId,
+          context.manager,
+        );
+        context.afterCommit?.(() =>
+          this.realtime.publish('kitchen.ticket.updated', {
+            shopId,
+            ticketId: ticket.ticketId,
+            state: ticket.state,
+            toneId: null,
+          }),
+        );
+      }
+      if (
+        this.kitchen &&
+        current === OrderStatus.InProgress &&
+        next === OrderStatus.Rejected
+      ) {
+        const items = await this.repository.orderItems(
+          shopId,
+          orderId,
+          context.manager,
+        );
+        if (items.length) {
+          const result = await this.kitchen.cancelSourceItems(
+            shopId,
+            'online',
+            orderId,
+            items.map((item) => item.id),
+            rejectionReason!.trim(),
+            actorId,
+            context.manager,
+          );
+          if (result.cancelledItemCount)
+            context.afterCommit?.(() =>
+              this.realtime.publish('kitchen.ticket.updated', {
+                shopId,
+                state: 'cancelled',
+                toneId: null,
+              }),
+            );
+        }
+      }
+      if (next === OrderStatus.Done) {
+        await this.pos?.recordOnlineCompletion({
+          shopId,
+          orderId,
+          actorId,
+          transaction: context.manager,
+          lines: await this.stock?.lines(shopId, orderId, context.manager),
+        });
+      }
       await this.repository.audit(
         {
           shopId,
@@ -546,6 +733,12 @@ export class OrderService {
         orderId,
         { payment_status: next },
         context,
+      );
+      await this.stock?.paymentChanged(
+        context.manager,
+        shopId,
+        orderId,
+        next === PaymentStatus.Confirmed,
       );
       await this.repository.setProofReview(
         shopId,
@@ -697,10 +890,7 @@ export class OrderService {
       page,
       limit,
     );
-    return {
-      data: result.data.map((order) => this.orderView(order)),
-      meta: { page, limit, total: result.total },
-    };
+    return orderPage(result, page, limit);
   }
 
   async revokeGuestAccess(shopId: string, orderId: string, actorId: string) {
@@ -784,7 +974,11 @@ export class OrderService {
     }
     return {
       items: input.items
-        .map(({ productId, quantity }) => ({ productId, quantity }))
+        .map(({ productId, quantity, amountMinor }) => ({
+          productId,
+          quantity,
+          ...(amountMinor != null ? { amountMinor } : {}),
+        }))
         .sort((a, b) => a.productId.localeCompare(b.productId)),
       paymentMethod: input.paymentMethod,
       paymentProofUploadId: input.paymentProofUploadId ?? null,
@@ -819,6 +1013,8 @@ export class OrderService {
     context?: TransactionContext,
   ) {
     const orderId = String(order.id);
+    const lines = await this.stock?.lines(shopId, orderId, context?.manager);
+    const units = new Map(lines?.map((line) => [line.productId, line]));
     const items = await this.repository.orderItems(
       shopId,
       orderId,
@@ -830,10 +1026,13 @@ export class OrderService {
       context?.manager,
     );
     return {
-      ...this.orderView(order),
+      ...orderView(order),
       items: items.map((item) => ({
         id: item.id,
         productId: item.product_id,
+        unit: units.get(String(item.product_id))?.unit ?? 'piece',
+        differenceMinor:
+          units.get(String(item.product_id))?.differenceMinor ?? 0,
         name: item.name,
         unitPriceMinor: Number(item.unit_price_minor),
         quantity: Number(item.quantity),
@@ -846,34 +1045,6 @@ export class OrderService {
         createdAt: proof.created_at,
         url: this.proofUrl(String(proof.file_path)),
       })),
-    };
-  }
-
-  private orderView(order: Record<string, unknown>) {
-    return {
-      id: order.id,
-      shopId: order.shop_id,
-      orderNumber: order.order_number,
-      customerId: order.customer_id,
-      customerName: order.customer_name,
-      customerPhone: order.customer_phone,
-      address: order.address,
-      notes: order.notes,
-      paymentMethod: order.payment_method,
-      paymentStatus: order.payment_status,
-      status: order.status,
-      rejectionReason: order.rejection_reason,
-      subtotalMinor: Number(order.subtotal_minor),
-      totalMinor: Number(order.total_minor),
-      estimatedMinutesAuto: Number(order.estimated_minutes_auto),
-      estimatedMinutesEffective: Number(order.estimated_minutes_effective),
-      estimatedOverridden: order.estimated_overridden,
-      revision: Number(order.revision),
-      acceptedAt: order.accepted_at,
-      completedAt: order.completed_at,
-      rejectedAt: order.rejected_at,
-      createdAt: order.created_at,
-      updatedAt: order.updated_at,
     };
   }
 
@@ -926,30 +1097,6 @@ export class OrderService {
       new Date(Date.now() + ORDER_LIMITS.proofLinkHours * 60 * 60 * 1000),
     );
     return `${this.apiUrl}/public/payment-proofs/${encodeURIComponent(token)}`;
-  }
-
-  private whatsappUrl(
-    phone: string | null,
-    order: {
-      orderNumber: string;
-      name: string;
-      phone: string;
-      paymentMethod: PaymentMethod;
-      lines: { name: string; quantity: number }[];
-      totalMinor: number;
-      proofUrl: string | null;
-    },
-  ) {
-    if (!phone) return null;
-    const message = [
-      `New FoodSaaS order ${order.orderNumber}`,
-      `Customer: ${order.name} (${order.phone})`,
-      ...order.lines.map((line) => `${line.quantity} × ${line.name}`),
-      `Total: PKR ${(order.totalMinor / 100).toFixed(2)}`,
-      `Payment method: ${order.paymentMethod === PaymentMethod.Online ? 'Online payment' : 'Cash on delivery'}`,
-      ...(order.proofUrl ? [`Payment proof: ${order.proofUrl}`] : []),
-    ].join('\n');
-    return `https://wa.me/${phone.replace(/\D/g, '')}?text=${encodeURIComponent(message)}`;
   }
 
   private encryptResult(value: unknown) {
@@ -1023,7 +1170,9 @@ export class OrderService {
       this.shopFeatures &&
       !(await this.shopFeatures.isEnabled(shopId, 'onlineOrders'))
     ) {
-      throw new ForbiddenException('Online ordering is not enabled for this shop');
+      throw new ForbiddenException(
+        'Online ordering is not enabled for this shop',
+      );
     }
   }
 

@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsObject } from 'class-validator';
+import { IsObject, IsUUID, ValidateIf } from 'class-validator';
 
 export class ShopFeatureOverridesDto {
   @ApiProperty({
@@ -13,5 +13,7 @@ export class ShopFeatureOverridesDto {
 
 export class AssignShopModelDto {
   @ApiProperty({ nullable: true, format: 'uuid' })
+  @ValidateIf((_object, value) => value !== null)
+  @IsUUID()
   businessModelId!: string | null;
 }

@@ -2,6 +2,7 @@ import {
   StorageService,
   StorageVisibility,
 } from '../../core/storage/storage.service';
+import { ConflictException } from '@nestjs/common';
 import { DomainStatus } from '../../common/constants/shop-state';
 import { ToneService } from '../tone/tone.service';
 import { ShopService } from './shop.service';
@@ -32,10 +33,24 @@ describe('ShopService', () => {
       findById: jest.fn().mockResolvedValue(shop),
       findBySlug: jest.fn().mockResolvedValue(shop),
       findByDomain: jest.fn().mockResolvedValue(shop),
+      resolveDomain: jest.fn().mockResolvedValue({
+        state: 'active',
+        shop,
+        primaryHostname: 'shop.example.com',
+      }),
       changeStatus: jest.fn().mockResolvedValue(true),
       replaceLogo: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      registerDomain: jest.fn().mockResolvedValue({ state: 'pending' }),
+      listDomains: jest.fn().mockResolvedValue([
+        {
+          id: 'domain',
+          hostname: 'menu.example.test',
+          state: 'pending',
+          ownership_token: 'token',
+        },
+      ]),
       list: jest.fn(),
     } as unknown as jest.Mocked<ShopRepository>;
     settings = {
@@ -143,9 +158,21 @@ describe('ShopService', () => {
 
   it('normalizes a connected domain', async () => {
     await service.publicByDomain('SHOP.EXAMPLE.COM.');
-    expect(repository.findByDomain.mock.calls).toContainEqual([
+    expect(repository.resolveDomain.mock.calls).toContainEqual([
       'shop.example.com',
     ]);
+  });
+
+  it('returns direct redirect resolution for a formerly active domain', async () => {
+    repository.resolveDomain.mockResolvedValue({
+      state: 'redirect',
+      shop,
+      primaryHostname: 'new.example.com',
+    } as never);
+    await expect(service.publicByDomain('old.example.com')).resolves.toEqual({
+      state: 'redirect',
+      primaryHostname: 'new.example.com',
+    });
   });
 
   it.each(['https://example.com', 'example.com:3000', 'localhost', ''])(
@@ -223,14 +250,68 @@ describe('ShopService', () => {
       customDomain: 'SHOP.EXAMPLE.COM',
     });
     expect(repository.update.mock.calls[0][1]).toMatchObject({
-      customDomain: 'shop.example.com',
+      phone: '+923001234567',
+      whatsappNumber: '+923001234567',
     });
+    expect(repository.registerDomain.mock.calls).toContainEqual([
+      'shop',
+      'shop.example.com',
+    ]);
   });
 
-  it('rejects connecting a domain without a hostname', async () => {
+  it('does not allow API callers to manually connect a domain', async () => {
     await expect(
       service.update('shop', { domainStatus: DomainStatus.Connected }),
-    ).rejects.toThrow();
+    ).rejects.toThrow('Domains become connected only after ownership');
+    expect(repository.update.mock.calls).toHaveLength(0);
+  });
+
+  it('registers a changed hostname as a pending domain record', async () => {
+    await service.update('shop', {
+      customDomain: 'new.example.com',
+      domainStatus: DomainStatus.Pending,
+    });
+    expect(repository.registerDomain.mock.calls).toContainEqual([
+      'shop',
+      'new.example.com',
+    ]);
+    expect(repository.update.mock.calls).toContainEqual(['shop', {}]);
+  });
+
+  it('propagates duplicate hostname conflicts from durable registration', async () => {
+    repository.registerDomain.mockRejectedValue(
+      new ConflictException('This hostname is already registered'),
+    );
+    await expect(
+      service.update('shop', { customDomain: 'new.example.com' }),
+    ).rejects.toThrow('already registered');
+    expect(repository.update.mock.calls).toHaveLength(0);
+  });
+
+  it('preserves a connected hostname when unrelated shop settings change', async () => {
+    shop.customDomain = 'shop.example.com';
+    shop.domainStatus = DomainStatus.Connected;
+    await service.update('shop', { name: 'Updated name' });
+    expect(repository.update.mock.calls).toContainEqual([
+      'shop',
+      { name: 'Updated name' },
+    ]);
+  });
+
+  it('returns the configured exact DNS routing target with domain instructions', async () => {
+    const previous = process.env.STOREFRONT_PUBLIC_HOST;
+    process.env.STOREFRONT_PUBLIC_HOST = 'Food.Example.Test.';
+    try {
+      await expect(service.domainRequests('shop')).resolves.toEqual([
+        expect.objectContaining({
+          hostname: 'menu.example.test',
+          routing_target: 'food.example.test',
+        }),
+      ]);
+    } finally {
+      if (previous === undefined) delete process.env.STOREFRONT_PUBLIC_HOST;
+      else process.env.STOREFRONT_PUBLIC_HOST = previous;
+    }
   });
 
   it('returns generic metadata for an offline shop', async () => {

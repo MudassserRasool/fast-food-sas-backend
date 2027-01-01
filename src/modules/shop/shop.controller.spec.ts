@@ -30,13 +30,19 @@ describe('ShopController', () => {
 
   it('does not allow shopkeepers to submit a storefront theme', async () => {
     const input = Object.assign(new OwnShopDto(), { storeTheme: 'pansari' });
-    const errors = await validate(input, { whitelist: true, forbidNonWhitelisted: true });
+    const errors = await validate(input, {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    });
     expect(errors.some((error) => error.property === 'storeTheme')).toBe(true);
   });
 
   it('accepts Pansari for an admin theme update', async () => {
     const input = Object.assign(new UpdateShopDto(), { storeTheme: 'pansari' });
-    const errors = await validate(input, { whitelist: true, forbidNonWhitelisted: true });
+    const errors = await validate(input, {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    });
     expect(errors).toHaveLength(0);
     await controller.update('shop-id', input);
     expect(update).toHaveBeenCalledWith('shop-id', input);
@@ -44,7 +50,10 @@ describe('ShopController', () => {
 
   it('rejects unknown storefront theme values', async () => {
     const input = Object.assign(new UpdateShopDto(), { storeTheme: 'unknown' });
-    const errors = await validate(input, { whitelist: true, forbidNonWhitelisted: true });
+    const errors = await validate(input, {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    });
     expect(errors.some((error) => error.property === 'storeTheme')).toBe(true);
   });
 

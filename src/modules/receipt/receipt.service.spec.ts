@@ -54,7 +54,9 @@ describe('ReceiptService', () => {
     pdf = {
       generate: jest.fn().mockResolvedValue(Buffer.from('%PDF-1.7')),
     };
-    service = new ReceiptService(database, storage, pdf);
+    service = new ReceiptService(database, storage, pdf, {
+      lines: jest.fn().mockResolvedValue([{ productId: 'rice', unit: 'g' }]),
+    } as never);
   });
 
   function arrangePublish(prior: object[] = []) {
@@ -66,6 +68,7 @@ describe('ReceiptService', () => {
       shops: { name: 'Food Shop' },
       order_items: [
         {
+          product_id: 'rice',
           name: 'Rice',
           quantity: 2,
           unit_price_minor: 600,
@@ -85,7 +88,7 @@ describe('ReceiptService', () => {
       customerName: 'Customer',
       totalMinor: 1200,
       revision: 4,
-      items: [{ name: 'Rice', quantity: 2, lineTotalMinor: 1200 }],
+      items: [{ name: 'Rice', unit: 'g', quantity: 2, lineTotalMinor: 1200 }],
     });
     expect(storage.write).toHaveBeenCalledWith(
       expect.objectContaining({

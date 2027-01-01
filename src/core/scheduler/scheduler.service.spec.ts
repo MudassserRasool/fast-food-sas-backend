@@ -13,12 +13,14 @@ describe('SchedulerService', () => {
       products: { updateMany: jest.fn() },
     } as unknown as jest.Mocked<PrismaClient>;
     const orders = {
+      expireReservation: jest.fn().mockResolvedValue(false),
       cleanupAbandonedUploads: jest.fn().mockResolvedValue(0),
     } as unknown as jest.Mocked<OrderService>;
     const scheduler = new SchedulerService(
       { get: jest.fn().mockReturnValue('false') } as unknown as ConfigService,
       database,
       orders,
+      { scheduledDomains: jest.fn().mockResolvedValue([]) } as never,
     );
     scheduler.onModuleInit();
     jest.advanceTimersByTime(60 * 60 * 1000);
@@ -38,6 +40,7 @@ describe('SchedulerService', () => {
       { get: jest.fn().mockReturnValue('true') } as unknown as ConfigService,
       database,
       orders,
+      { scheduledDomains: jest.fn().mockResolvedValue([]) } as never,
     );
     await (
       scheduler as unknown as {

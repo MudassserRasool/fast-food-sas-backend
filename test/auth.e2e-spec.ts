@@ -70,7 +70,8 @@ describe('Panel authentication HTTP', () => {
       .post('/api/v1/auth/login')
       .send({ email: 'admin@fixture.invalid', password: 'fixture-password' })
       .expect(201);
-    adminAccessToken = adminLogin.body.data.accessToken as string;
+    adminAccessToken = (adminLogin.body as { data: { accessToken: string } })
+      .data.accessToken;
 
     await server
       .patch('/api/v1/shops/me')
@@ -83,7 +84,11 @@ describe('Panel authentication HTTP', () => {
       .auth(adminAccessToken, { type: 'bearer' })
       .send({ storeTheme: 'pansari' })
       .expect(200)
-      .expect(({ body }) => expect(body.data.storeTheme).toBe('pansari'));
+      .expect(({ body }) =>
+        expect((body as { data: { storeTheme: string } }).data.storeTheme).toBe(
+          'pansari',
+        ),
+      );
 
     const expectedStyle = {
       data: { storeTheme: 'pansari', accentColor: '#15803d' },
@@ -106,7 +111,11 @@ describe('Panel authentication HTTP', () => {
     await server
       .get('/api/v1/shops/public/auth-b')
       .expect(200)
-      .expect(({ body }) => expect(body.data.storeTheme).toBe('restaurant'));
+      .expect(({ body }) =>
+        expect((body as { data: { storeTheme: string } }).data.storeTheme).toBe(
+          'restaurant',
+        ),
+      );
     for (const storeTheme of ['unknown-theme', null]) {
       await server
         .patch('/api/v1/shops/10000000-0000-4000-8000-000000000001')

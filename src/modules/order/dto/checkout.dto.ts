@@ -24,8 +24,17 @@ export class CheckoutItemDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(ORDER_LIMITS.quantityPerLine)
+  @Max(1_000_000_000)
   quantity!: number;
+
+  @ApiPropertyOptional({
+    description: 'Requested price in paisa for a loose item',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(ORDER_LIMITS.totalMinor)
+  amountMinor?: number;
 }
 
 export class CheckoutDto {

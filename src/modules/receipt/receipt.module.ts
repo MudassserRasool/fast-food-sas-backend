@@ -1,3 +1,4 @@
+import { InventoryModule } from '../inventory/inventory.module';
 import { Module } from '@nestjs/common';
 import { ReceiptController } from './receipt.controller';
 import { ReceiptService } from './receipt.service';
@@ -8,7 +9,7 @@ import { ReceiptPdfAdapter, PdfKitReceiptAdapter } from './receipt-pdf.adapter';
 
 @Module({
   controllers: [ReceiptController],
-  imports: [DatabaseModule, StorageModule, AuthModule],
+  imports: [InventoryModule, DatabaseModule, StorageModule, AuthModule],
   providers: [
     ReceiptService,
     { provide: ReceiptPdfAdapter, useClass: PdfKitReceiptAdapter },

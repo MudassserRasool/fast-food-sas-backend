@@ -1,3 +1,20 @@
+import { PunchReplacements1765800030000 } from './migrations/1765800030000-punch-replacements';
+import { TableCancellation1765800029000 } from './migrations/1765800029000-table-cancellation';
+import { PosReturnRetry1765800028000 } from './migrations/1765800028000-pos-return-retry';
+import { PosDiscountLimit1765800027000 } from './migrations/1765800027000-pos-discount-limit';
+import { KhataApprovals1765800025000 } from './migrations/1765800025000-khata-approvals';
+import { PosCustomer1765800026000 } from './migrations/1765800026000-pos-customer';
+import { TableStock1765800024000 } from './migrations/1765800024000-table-stock';
+import { OperationalActors1765800023000 } from './migrations/1765800023000-operational-actors';
+import { PosKhataLinks1765800022000 } from './migrations/1765800022000-pos-khata-links';
+import { Register1765800021000 } from './migrations/1765800021000-register';
+import { Kitchen1765800020000 } from './migrations/1765800020000-kitchen';
+import { Staff1765800019000 } from './migrations/1765800019000-staff';
+import { Khata1765800018000 } from './migrations/1765800018000-khata';
+import { Pos1765800017000 } from './migrations/1765800017000-pos';
+import { Suppliers1765800016000 } from './migrations/1765800016000-suppliers';
+import { OnlineStock1765800015500 } from './migrations/1765800015500-online-stock';
+import { Inventory1765800015000 } from './migrations/1765800015000-inventory';
 import { ImportBatch } from '../../modules/product-import/entities/import-batch.entity';
 import { OrderCounter } from '../../modules/order/entities/order-counter.entity';
 import { IdempotencyRecord } from '../../modules/order/entities/idempotency-record.entity';
@@ -31,6 +48,8 @@ import { OrderPerformanceIndexes1765800008000 } from './migrations/1765800008000
 import { ShopkeeperPasswordSetup1765800009000 } from './migrations/1765800009000-shopkeeper-password-setup';
 import { StorefrontTheme1765800010000 } from './migrations/1765800010000-storefront-theme';
 import { PansariStoreTheme1765800011000 } from './migrations/1765800011000-pansari-store-theme';
+import { ShopDomains1765800012000 } from './migrations/1765800012000-shop-domains';
+import { CustomerCarts1765800013000 } from './migrations/1765800013000-customer-carts';
 import { ShopFeatureControls1765800014000 } from './migrations/1765800014000-shop-feature-controls';
 
 export function databaseOptions(env: Record<string, unknown>) {
@@ -71,7 +90,26 @@ export function databaseOptions(env: Record<string, unknown>) {
       ShopkeeperPasswordSetup1765800009000,
       StorefrontTheme1765800010000,
       PansariStoreTheme1765800011000,
+      ShopDomains1765800012000,
+      CustomerCarts1765800013000,
       ShopFeatureControls1765800014000,
+      Inventory1765800015000,
+      OnlineStock1765800015500,
+      Suppliers1765800016000,
+      Pos1765800017000,
+      Khata1765800018000,
+      Staff1765800019000,
+      Kitchen1765800020000,
+      Register1765800021000,
+      PosKhataLinks1765800022000,
+      OperationalActors1765800023000,
+      TableStock1765800024000,
+      KhataApprovals1765800025000,
+      PosCustomer1765800026000,
+      PosDiscountLimit1765800027000,
+      PosReturnRetry1765800028000,
+      TableCancellation1765800029000,
+      PunchReplacements1765800030000,
     ],
     synchronize: false,
     extra: {

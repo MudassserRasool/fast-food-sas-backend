@@ -5,6 +5,7 @@ import { PaymentMethod } from '../order/order.constants';
 export interface ReceiptPdfItem {
   name: string;
   quantity: number;
+  unit?: string;
   unitPriceMinor: number;
   lineTotalMinor: number;
 }
@@ -318,8 +319,11 @@ function renderReceipt(document: PDFKit.PDFDocument, data: ReceiptPdfData) {
     tableRow(
       [
         itemName,
-        String(item.quantity),
-        formatMoney(item.unitPriceMinor),
+        item.unit === 'kg' || item.unit === 'liter'
+          ? String(item.quantity / 1000) + (item.unit === 'kg' ? ' kg' : ' L')
+          : String(item.quantity),
+        formatMoney(item.unitPriceMinor) +
+          (item.unit === 'kg' ? '/kg' : item.unit === 'liter' ? '/L' : ''),
         formatMoney(item.lineTotalMinor),
       ],
       y + 8,

@@ -26,6 +26,11 @@ import {
 import { resolveShopState } from '../../common/utils/shop-state';
 import { Shop } from './entities/shop.entity';
 import { RealtimeService } from '../../core/realtime/realtime.service';
+import {
+  resolveRoutingTargetAddresses,
+  verifyDomainHttps,
+  verifyDomainRouting,
+} from './domain-verifier';
 
 @Injectable()
 export class ShopService {
@@ -56,25 +61,96 @@ export class ShopService {
     return this.repository.list(page, limit, status);
   }
 
+  async domainRequests(shopId: string) {
+    const routingTarget = (process.env.STOREFRONT_PUBLIC_HOST ?? '')
+      .trim()
+      .replace(/\.$/, '')
+      .toLowerCase();
+    const records = await this.repository.listDomains(shopId);
+    const { ipv4: routingIpv4, ipv6: routingIpv6 } =
+      await resolveRoutingTargetAddresses(routingTarget);
+    return records.map((domain) => ({
+      ...domain,
+      routing_target: routingTarget,
+      routing_ipv4: routingIpv4,
+      routing_ipv6: routingIpv6,
+    }));
+  }
+
+  async retryDomain(shopId: string, domainId: string) {
+    const domain = await this.repository.getPendingDomain(shopId, domainId);
+    if (!domain || domain.check_attempts >= 10)
+      throw new NotFoundException(
+        'Pending domain request not found or retry limit reached',
+      );
+    let error: string | null = null;
+    try {
+      if (domain.state === 'certificate_pending')
+        await verifyDomainHttps(domain.hostname);
+      else
+        await verifyDomainRouting(
+          domain.hostname,
+          domain.ownership_token,
+          process.env.STOREFRONT_PUBLIC_HOST ?? '',
+        );
+    } catch (cause) {
+      error =
+        cause instanceof Error ? cause.message : 'DNS ownership check failed';
+    }
+    if (error)
+      return this.repository.recordDomainCheck(shopId, domainId, error);
+    if (domain.state === 'certificate_pending')
+      return this.repository.activateDomain(shopId, domainId);
+    return this.repository.markCertificatePending(domainId, 'pending');
+  }
+
+  cancelDomain(shopId: string, domainId: string) {
+    return this.repository.cancelDomain(shopId, domainId);
+  }
+
+  async certificateApproved(hostname: string) {
+    const domain = this.normalizeDomain(hostname);
+    if (!(await this.repository.certificateApproved(domain)))
+      throw new NotFoundException('Certificate request is not approved');
+    return { approved: true };
+  }
+
   async update(id: string, input: UpdateShopDto) {
     const current = await this.get(id);
     if (input.notificationToneId)
       await this.tones.get(input.notificationToneId);
-    if (
-      input.domainStatus === DomainStatus.Connected &&
-      !(input.customDomain ?? current.customDomain)
-    ) {
+    // A public API write must never be able to assert ownership or TLS.
+    // Only the domain verifier may promote a hostname to `connected`.
+    if (input.domainStatus === DomainStatus.Connected)
       throw new BadRequestException(
-        'Set a hostname before connecting a domain',
+        'Domains become connected only after ownership, DNS, and HTTPS verification',
       );
-    }
     const changes = { ...input };
+    delete changes.domainStatus;
     if (changes.phone) changes.phone = normalizePhone(changes.phone);
     if (changes.whatsappNumber)
       changes.whatsappNumber = normalizePhone(changes.whatsappNumber);
-    if (changes.customDomain)
-      changes.customDomain = this.normalizeDomain(changes.customDomain);
-    return this.repository.update(id, changes);
+    const persisted: Partial<Shop> = { ...changes };
+    if (changes.customDomain !== undefined) {
+      const requestedDomain = changes.customDomain
+        ? this.normalizeDomain(changes.customDomain)
+        : null;
+      if (requestedDomain && requestedDomain !== current.customDomain) {
+        await this.repository.registerDomain(id, requestedDomain);
+        delete persisted.customDomain;
+        delete persisted.domainStatus;
+      } else {
+        if (!requestedDomain && current.customDomain)
+          await this.repository.removeCurrentDomain(id, current.customDomain);
+        persisted.customDomain = requestedDomain;
+        if (persisted.customDomain !== current.customDomain) {
+          persisted.domainStatus = persisted.customDomain
+            ? DomainStatus.Pending
+            : DomainStatus.NotSet;
+        }
+      }
+    }
+    return this.repository.update(id, persisted);
   }
 
   async get(id: string) {
@@ -144,7 +220,12 @@ export class ShopService {
 
   async publicByDomain(hostname: string) {
     const domain = this.normalizeDomain(hostname);
-    return this.publicInfo(await this.repository.findByDomain(domain));
+    const resolution = await this.repository.resolveDomain(domain);
+    if (resolution.state === 'redirect' && resolution.primaryHostname)
+      return { state: 'redirect', primaryHostname: resolution.primaryHostname };
+    if (resolution.state !== 'active')
+      throw new NotFoundException('Shop not found');
+    return this.publicInfo(resolution.shop);
   }
 
   normalizeDomain(hostname: string) {

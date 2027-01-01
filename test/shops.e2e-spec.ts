@@ -27,6 +27,10 @@ describe('Shop state HTTP', () => {
       [id],
     );
     await database.query(
+      "INSERT INTO shop_domains(shop_id,hostname,state,ownership_token,verified_at) VALUES ($1,'shop.fixture.invalid','active','fixture',now())",
+      [id],
+    );
+    await database.query(
       "INSERT INTO platform_settings (default_suspension_mode) VALUES ('block_checkout')",
     );
   });
@@ -100,6 +104,10 @@ describe('Shop state HTTP', () => {
   });
 
   it('rejects a hostname that is not connected', async () => {
+    await database.query(
+      "UPDATE shop_domains SET state='pending', verified_at=NULL WHERE shop_id=$1",
+      [id],
+    );
     await database.query(
       "UPDATE shops SET domain_status = 'pending' WHERE id = $1",
       [id],

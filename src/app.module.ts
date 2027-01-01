@@ -1,3 +1,11 @@
+import { ReportingModule } from './modules/reporting/reporting.module';
+import { KitchenModule } from './modules/kitchen/kitchen.module';
+import { StaffModule } from './modules/staff/staff.module';
+import { PosModule } from './modules/pos/pos.module';
+import { RegisterModule } from './modules/register/register.module';
+import { KhataModule } from './modules/khata/khata.module';
+import { SupplierModule } from './modules/suppliers/supplier.module';
+import { InventoryModule } from './modules/inventory/inventory.module';
 import { ProductImportModule } from './modules/product-import/product-import.module';
 import { ProductModule } from './modules/product/product.module';
 import { CategoryModule } from './modules/category/category.module';
@@ -33,6 +41,14 @@ import { ShopFeatureModule } from './modules/shop-feature/shop-feature.module';
     AuthModule,
     ShopModule,
     ShopFeatureModule,
+    InventoryModule,
+    SupplierModule,
+    KhataModule,
+    RegisterModule,
+    PosModule,
+    StaffModule,
+    KitchenModule,
+    ReportingModule,
     CategoryModule,
     ProductModule,
     ProductImportModule,

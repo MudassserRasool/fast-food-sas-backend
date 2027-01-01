@@ -1,3 +1,10 @@
+import { FeatureGuard } from '../../common/guards/feature.guard';
+import { RequiresFeature } from '../../common/decorators/requires-feature.decorator';
+import {
+  OperationalGuard,
+  StaffAction,
+  StaffPaymentAction,
+} from '../../common/guards/operational.guard';
 import {
   Body,
   Controller,
@@ -112,16 +119,20 @@ export class OrderController {
     response.type(image[0] === 0xff ? 'image/jpeg' : 'image/png').send(image);
   }
 
+  @StaffAction('orders.read')
   @Get('orders')
-  @UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
+  @UseGuards(OperationalGuard, TenantGuard, FeatureGuard)
+  @RequiresFeature('onlineOrders')
   @Roles(Role.Shopkeeper)
   @ApiBearerAuth()
   list(@Req() request: { user: PanelIdentity }, @Query() query: ListOrdersDto) {
     return this.orders.listOrders(request.user.shopId!, query);
   }
 
+  @StaffAction('orders.read')
   @Get('orders/:id')
-  @UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
+  @UseGuards(OperationalGuard, TenantGuard, FeatureGuard)
+  @RequiresFeature('onlineOrders')
   @Roles(Role.Shopkeeper)
   @ApiBearerAuth()
   detail(
@@ -131,8 +142,10 @@ export class OrderController {
     return this.orders.getShopOrder(request.user.shopId!, id);
   }
 
+  @StaffAction('orders.manage')
   @Patch('orders/:id/status')
-  @UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
+  @UseGuards(OperationalGuard, TenantGuard, FeatureGuard)
+  @RequiresFeature('onlineOrders')
   @Roles(Role.Shopkeeper)
   @ApiBearerAuth()
   transition(
@@ -146,11 +159,14 @@ export class OrderController {
       input.status,
       input.rejectionReason,
       request.user.userId,
+      input.waste,
     );
   }
 
+  @StaffAction('orders.manage')
   @Patch('orders/:id/estimate')
-  @UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
+  @UseGuards(OperationalGuard, TenantGuard, FeatureGuard)
+  @RequiresFeature('onlineOrders')
   @Roles(Role.Shopkeeper)
   @ApiBearerAuth()
   estimate(
@@ -166,8 +182,10 @@ export class OrderController {
     );
   }
 
+  @StaffAction('orders.manage')
   @Post('orders/:id/estimate/reset')
-  @UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
+  @UseGuards(OperationalGuard, TenantGuard, FeatureGuard)
+  @RequiresFeature('onlineOrders')
   @Roles(Role.Shopkeeper)
   @ApiBearerAuth()
   resetEstimate(
@@ -182,8 +200,10 @@ export class OrderController {
     );
   }
 
+  @StaffPaymentAction()
   @Patch('orders/:id/payment')
-  @UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
+  @UseGuards(OperationalGuard, TenantGuard, FeatureGuard)
+  @RequiresFeature('onlineOrders')
   @Roles(Role.Shopkeeper)
   @ApiBearerAuth()
   payment(

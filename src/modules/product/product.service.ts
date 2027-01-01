@@ -1,3 +1,4 @@
+import { OnlineStock } from '../inventory/online-stock';
 import type { TransactionContext } from '../../core/database/transaction-context';
 import {
   StorageService,
@@ -27,6 +28,7 @@ export class ProductService {
     private readonly shops: ShopService,
     private readonly storage: StorageService,
     @Optional() private readonly shopFeatures?: ShopFeatureService,
+    @Optional() private readonly stock?: OnlineStock,
   ) {}
 
   async importProduct(
@@ -82,8 +84,13 @@ export class ProductService {
 
   async publicMenu(slug: string, input: ListProductsDto) {
     const shop = await this.shops.publicBySlug(slug);
-    if (this.shopFeatures && !(await this.shopFeatures.isEnabled(shop.id, 'onlineOrders')))
-      throw new ForbiddenException('Online ordering is not enabled for this shop');
+    if (
+      this.shopFeatures &&
+      !(await this.shopFeatures.isEnabled(shop.id, 'onlineOrders'))
+    )
+      throw new ForbiddenException(
+        'Online ordering is not enabled for this shop',
+      );
     if (
       ![PublicShopState.Open, PublicShopState.BlockCheckout].includes(
         shop.state,
@@ -102,26 +109,42 @@ export class ProductService {
       shop.id,
       result.data.map((product) => product.id),
     );
+    const config = await this.stock?.config(
+      shop.id,
+      result.data.map((p) => p.id),
+    );
     return {
       ...result,
-      data: result.data.map((product) => ({
-        ...product,
-        categoryName: categoryNames.get(product.categoryId) ?? '',
-        images: images
-          .filter((image) => image.productId === product.id)
-          .map((image) => ({
-            id: image.id,
-            position: image.position,
-            isMain: image.isMain,
-            url:
-              '/api/v1/menu/' +
-              encodeURIComponent(slug) +
-              '/products/' +
-              product.id +
-              '/images/' +
-              image.id,
-          })),
-      })),
+      data: result.data.map((product) => {
+        const item = config?.get(product.id);
+        return {
+          ...product,
+          unit: item?.unit ?? 'piece',
+          minimum: item?.minimum ?? 1,
+          quickQuantities: item?.quickQuantities ?? [],
+          available: item?.available ?? null,
+          isOutOfStock:
+            product.isOutOfStock ||
+            (!!item &&
+              (item.isPaused ||
+                (item.available !== null && item.available < item.minimum))),
+          categoryName: categoryNames.get(product.categoryId) ?? '',
+          images: images
+            .filter((image) => image.productId === product.id)
+            .map((image) => ({
+              id: image.id,
+              position: image.position,
+              isMain: image.isMain,
+              url:
+                '/api/v1/menu/' +
+                encodeURIComponent(slug) +
+                '/products/' +
+                product.id +
+                '/images/' +
+                image.id,
+            })),
+        };
+      }),
     };
   }
 
@@ -204,8 +227,13 @@ export class ProductService {
 
   async publicImage(slug: string, productId: string, imageId: string) {
     const shop = await this.shops.publicBySlug(slug);
-    if (this.shopFeatures && !(await this.shopFeatures.isEnabled(shop.id, 'onlineOrders')))
-      throw new ForbiddenException('Online ordering is not enabled for this shop');
+    if (
+      this.shopFeatures &&
+      !(await this.shopFeatures.isEnabled(shop.id, 'onlineOrders'))
+    )
+      throw new ForbiddenException(
+        'Online ordering is not enabled for this shop',
+      );
     if (
       ![PublicShopState.Open, PublicShopState.BlockCheckout].includes(
         shop.state,
@@ -213,7 +241,12 @@ export class ProductService {
     )
       throw new ForbiddenException('This menu is currently unavailable');
     const product = await this.get(shop.id, productId);
-    if (!product.isActive) throw new NotFoundException('Product not found');
+    if (
+      !product.isActive ||
+      (await this.stock?.config(shop.id, [productId]))?.get(productId)
+        ?.onlineEnabled === false
+    )
+      throw new NotFoundException('Product not found');
     await this.categories.get(shop.id, product.categoryId);
     const images = await this.repository.images(shop.id, productId);
     const image = images.find((candidate) => candidate.id === imageId);

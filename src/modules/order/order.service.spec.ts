@@ -10,6 +10,7 @@ import { BlockedNumberService } from '../blocked-number/blocked-number.service';
 import { CustomerService } from '../customer/customer.service';
 import { ShareLinkService } from '../../core/storage/share-link.service';
 import { StorageService } from '../../core/storage/storage.service';
+import { orderView } from './order-view';
 import { OrderRepository } from './order.repository';
 import { OrderService, resolvePublicApiUrl } from './order.service';
 import { OrderStatus, PaymentMethod, PaymentStatus } from './order.constants';
@@ -343,6 +344,81 @@ describe('OrderService', () => {
         10,
       ),
     ).toMatchObject({ meta: { page: 2, limit: 10, total: 0 } });
+  });
+
+  it('uses the same public summary for both lists and order details', async () => {
+    const row = {
+      id: 'order',
+      shop_id: shopId,
+      order_number: 'FS-1',
+      customer_id: 'customer',
+      customer_name: 'Ali',
+      customer_phone: '123',
+      address: null,
+      notes: 'Gate',
+      payment_method: 'cod',
+      payment_status: 'unpaid',
+      status: 'pending',
+      rejection_reason: null,
+      subtotal_minor: 200,
+      total_minor: 250,
+      estimated_minutes_auto: 15,
+      estimated_minutes_effective: 25,
+      estimated_overridden: true,
+      revision: 3,
+      accepted_at: null,
+      completed_at: null,
+      rejected_at: null,
+      created_at: new Date(),
+      updated_at: new Date(),
+      guest_token_hash: 'internal',
+      guest_token_expires_at: null,
+      guest_token_revoked_at: null,
+    };
+    const summary = {
+      id: 'order',
+      shopId,
+      orderNumber: 'FS-1',
+      customerId: 'customer',
+      customerName: 'Ali',
+      customerPhone: '123',
+      address: null,
+      notes: 'Gate',
+      paymentMethod: 'cod',
+      paymentStatus: 'unpaid',
+      status: 'pending',
+      rejectionReason: null,
+      subtotalMinor: 200,
+      totalMinor: 250,
+      estimatedMinutesAuto: 15,
+      estimatedMinutesEffective: 25,
+      estimatedOverridden: true,
+      revision: 3,
+      acceptedAt: null,
+      completedAt: null,
+      rejectedAt: null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+    const result = { data: [row], total: 11 };
+    repository.shopOrders.mockResolvedValue(result);
+    repository.customerOrders.mockResolvedValue(result);
+    const page = { page: 2, limit: 10 };
+    const expected = { data: [summary], meta: { ...page, total: 11 } };
+    expect(await service.listOrders(shopId, page)).toStrictEqual(expected);
+    expect(
+      await service.customerOrders(
+        { shopId, customerId: 'customer', sessionId: 'session' },
+        2,
+        10,
+      ),
+    ).toStrictEqual(expected);
+    repository.getOrder.mockResolvedValue(row);
+    expect(await service.getShopOrder(shopId, 'order')).toStrictEqual({
+      ...summary,
+      items: [],
+      paymentProofs: [],
+    });
   });
 
   it('returns tenant-scoped order details and hides missing IDs', async () => {
@@ -891,25 +967,9 @@ describe('OrderService', () => {
 
   it('formats details, payment links, date limits and image formats', () => {
     const internals = service as unknown as {
-      detailView: (
-        shop: string,
-        order: Record<string, unknown>,
-      ) => Promise<Record<string, unknown>>;
-      whatsappUrl: (phone: string | null, order: never) => string | null;
       imageExtension: (bytes: Buffer, mime: string) => string;
       dayBoundary: (date: string, end: boolean) => Date;
     };
-    expect(internals.whatsappUrl(null, {} as never)).toBeNull();
-    expect(
-      internals.whatsappUrl('+923001234567', {
-        orderNumber: 'FS-1',
-        name: 'A',
-        phone: '+923001234567',
-        lines: [],
-        totalMinor: 0,
-        proofUrl: null,
-      } as never),
-    ).toContain('wa.me/923001234567');
     expect(
       internals.imageExtension(Buffer.from([255, 216, 255]), 'image/jpeg'),
     ).toBe('jpg');
@@ -935,17 +995,19 @@ describe('OrderService', () => {
         created_at: new Date(),
       },
     ]);
-    return expect(
-      internals.detailView(shopId, {
-        id: 'order',
-        shop_id: shopId,
-        subtotal_minor: '200',
-        total_minor: '200',
-      }),
-    ).resolves.toMatchObject({
-      items: [{ quantity: 2 }],
-      paymentProofs: [{ status: 'pending' }],
+    expect(
+      orderView({ subtotal_minor: '200', total_minor: '200' }),
+    ).toMatchObject({
+      subtotalMinor: 200,
+      totalMinor: 200,
     });
+    repository.getOrder.mockResolvedValue({ id: 'order', shop_id: shopId });
+    return expect(service.getShopOrder(shopId, 'order')).resolves.toMatchObject(
+      {
+        items: [{ quantity: 2 }],
+        paymentProofs: [{ status: 'pending' }],
+      },
+    );
   });
 
   it('attaches a replacement proof only after not_received and preserves order ownership', async () => {

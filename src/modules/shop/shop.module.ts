@@ -20,6 +20,6 @@ import { RealtimeModule } from '../../core/realtime/realtime.module';
   ],
   controllers: [ShopController],
   providers: [ShopService, ShopRepository],
-  exports: [ShopService],
+  exports: [ShopService, ShopRepository],
 })
 export class ShopModule {}

@@ -1,5 +1,5 @@
 import { Prisma, PrismaClient } from '@prisma/client';
-import { runWithTransaction } from './transaction-context';
+import { retryWriteConflict, runWithTransaction } from './transaction-context';
 
 describe('Prisma transactions', () => {
   it('publishes only the committed attempt after a write conflict', async () => {
@@ -46,4 +46,33 @@ describe('Prisma transactions', () => {
     expect(transaction).toHaveBeenCalledTimes(1);
     expect(publish).not.toHaveBeenCalled();
   });
+});
+
+it.each(['40001', '40P01'])(
+  'retries a rolled-back raw query transaction with SQLSTATE %s',
+  async (code) => {
+    const work = jest
+      .fn()
+      .mockRejectedValueOnce(
+        new Prisma.PrismaClientKnownRequestError('raw conflict', {
+          code: 'P2010',
+          meta: { code },
+          clientVersion: Prisma.prismaVersion.client,
+        }),
+      )
+      .mockResolvedValueOnce('committed');
+    await expect(retryWriteConflict(work)).resolves.toBe('committed');
+    expect(work).toHaveBeenCalledTimes(2);
+  },
+);
+
+it('does not retry raw constraint failures', async () => {
+  const failure = new Prisma.PrismaClientKnownRequestError('constraint', {
+    code: 'P2010',
+    meta: { code: '23505' },
+    clientVersion: Prisma.prismaVersion.client,
+  });
+  const work = jest.fn().mockRejectedValue(failure);
+  await expect(retryWriteConflict(work)).rejects.toBe(failure);
+  expect(work).toHaveBeenCalledTimes(1);
 });

@@ -24,7 +24,7 @@ describe('Dashboard statistics HTTP', () => {
     });
     configureApp(app);
     await app.init();
-    database = await openTestDatabase();
+    database = await openTestDatabase(true);
     await database.query(
       "INSERT INTO shops (id,slug,name,owner_name,status) VALUES ($1,'stats-one','Stats One','Owner','approved'),($2,'stats-two','Stats Two','Owner','approved')",
       [firstShop, secondShop],

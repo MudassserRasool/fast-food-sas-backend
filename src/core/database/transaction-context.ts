@@ -49,7 +49,12 @@ export async function retryWriteConflict<T>(
     } catch (error) {
       if (
         !(error instanceof Prisma.PrismaClientKnownRequestError) ||
-        error.code !== 'P2034' ||
+        // Prisma wraps PostgreSQL failures from raw ledger SQL as P2010.
+        (error.code !== 'P2034' &&
+          !(
+            error.code === 'P2010' &&
+            (error.meta?.code === '40001' || error.meta?.code === '40P01')
+          )) ||
         attempt >= 9
       )
         throw error;

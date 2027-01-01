@@ -10,7 +10,7 @@ import { UpdateProductDto } from './dto/update-product.dto';
 export class ProductRepository {
   constructor(private readonly database: PrismaClient) {}
 
-  list(shopId: string, input: ListProductsDto, publicMenu = false) {
+  async list(shopId: string, input: ListProductsDto, publicMenu = false) {
     const { page, limit } = input;
     const sort: Prisma.productsOrderByWithRelationInput =
       input.sort === 'newest'
@@ -18,7 +18,15 @@ export class ProductRepository {
         : input.sort === 'price'
           ? { priceMinor: 'asc' }
           : { name: 'asc' };
+    const hidden = publicMenu
+      ? await this.database.$queryRaw<
+          { product_id: string }[]
+        >`SELECT product_id FROM inventory_items WHERE shop_id=${shopId}::uuid AND NOT online_enabled`
+      : [];
     const where = {
+      id: hidden.length
+        ? { notIn: hidden.map((p) => p.product_id) }
+        : undefined,
       shopId,
       deletedAt: null,
       categories: { deletedAt: null },

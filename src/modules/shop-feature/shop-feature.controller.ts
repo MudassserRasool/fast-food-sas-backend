@@ -1,3 +1,6 @@
+import { OperatingPolicyDto } from './dto/operating-policy.dto';
+import { isUUID } from 'class-validator';
+import { ForbiddenException } from '@nestjs/common';
 import {
   Body,
   Controller,
@@ -131,5 +134,39 @@ export class ShopFeatureController {
       input.businessModelId,
       request.user.userId,
     );
+  }
+}
+
+@ApiTags('Shop policies')
+@ApiBearerAuth()
+@Controller('operating-policy')
+@UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
+@Roles(Role.Shopkeeper, Role.SuperAdmin)
+export class OperatingPolicyController {
+  constructor(private readonly features: ShopFeatureService) {}
+  private resolve(target: string, user: PanelIdentity) {
+    if (user.role === Role.Shopkeeper && target === 'me' && user.shopId)
+      return { id: user.shopId, model: false };
+    if (user.role === Role.SuperAdmin) {
+      const [kind, id, ...extra] = target.split('.');
+      if (!extra.length && ['shop', 'model'].includes(kind) && isUUID(id))
+        return { id, model: kind === 'model' };
+    }
+    throw new ForbiddenException('Policy access denied');
+  }
+  @Get(':target')
+  read(@Param('target') target: string, @Req() req: { user: PanelIdentity }) {
+    return this.features.operatingPolicy(this.resolve(target, req.user));
+  }
+  @Patch(':target')
+  write(
+    @Param('target') target: string,
+    @Req() req: { user: PanelIdentity },
+    @Body() input: OperatingPolicyDto,
+  ) {
+    return this.features.operatingPolicy(this.resolve(target, req.user), {
+      input,
+      actorId: req.user.userId,
+    });
   }
 }

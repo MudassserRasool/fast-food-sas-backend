@@ -104,6 +104,18 @@ export class CustomerService {
     return this.repository.find(identity.shopId, identity.customerId);
   }
 
+  cart(identity: CustomerIdentity) {
+    return this.repository.cart(identity.shopId, identity.customerId);
+  }
+
+  saveCart(identity: CustomerIdentity, items: unknown[]) {
+    return this.repository.saveCart(
+      identity.shopId,
+      identity.customerId,
+      items,
+    );
+  }
+
   async logout(identity: CustomerIdentity) {
     await this.repository.revoke(identity.shopId, identity.sessionId);
     this.realtime.disconnectCustomerSession(identity.sessionId);

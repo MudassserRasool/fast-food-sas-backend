@@ -1,7 +1,13 @@
+import { RealtimeService } from '../../core/realtime/realtime.service';
+import {
+  policyKeys,
+  type OperatingPolicyDto,
+} from './dto/operating-policy.dto';
 import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Optional,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
@@ -28,7 +34,14 @@ type ShopModelRecord = {
 
 @Injectable()
 export class ShopFeatureService {
-  constructor(private readonly database: PrismaClient) {}
+  constructor(
+    private readonly database: PrismaClient,
+    @Optional() private readonly realtime?: RealtimeService,
+  ) {}
+
+  private notifyShop(shopId: string) {
+    this.realtime?.publish('shop.features_changed', { shopId, toneId: null });
+  }
 
   private hasFeature(feature: string): feature is ShopFeature {
     return SHOP_FEATURE_KEYS.some((key) => key === feature);
@@ -113,14 +126,15 @@ export class ShopFeatureService {
   async createModel(input: ShopModelDto, actorId: string) {
     if (!input.key || !input.name)
       throw new BadRequestException('A model key and name are required');
+    const { key, name } = input;
     const features = this.featureMap(input.features ?? {});
     try {
       return await this.database.$transaction(
         async (tx) => {
           const model = await tx.shop_models.create({
             data: {
-              key: input.key,
-              name: input.name,
+              key,
+              name,
               description: input.description ?? null,
               features,
             },
@@ -162,7 +176,7 @@ export class ShopFeatureService {
         'Provide at least one model field to update',
       );
     try {
-      return await this.database.$transaction(
+      const result = await this.database.$transaction(
         async (tx) => {
           const model = await tx.shop_models.update({
             where: { id },
@@ -190,6 +204,14 @@ export class ShopFeatureService {
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
+      if (this.realtime) {
+        const assigned = await this.database.shops.findMany({
+          where: { businessModelId: id, deletedAt: null },
+          select: { id: true },
+        });
+        for (const shop of assigned) this.notifyShop(shop.id);
+      }
+      return result;
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -222,7 +244,7 @@ export class ShopFeatureService {
     if (!shop) throw new NotFoundException('Shop not found');
     if (businessModelId && !model)
       throw new NotFoundException('Shop model not found');
-    return this.database.$transaction(
+    const result = await this.database.$transaction(
       async (tx) => {
         const changed = await tx.shops.updateMany({
           where: {
@@ -249,10 +271,17 @@ export class ShopFeatureService {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
+    this.notifyShop(shopId);
+    return result;
   }
 
   async getShopFeatures(shopId: string) {
     return this.getShopFeaturesWithClient(this.database, shopId);
+  }
+
+  async kitchenEnabled(shopId: string, tx: Prisma.TransactionClient) {
+    const { features } = await this.getShopFeaturesWithClient(tx, shopId);
+    return features.kitchenDisplay || features.kitchenTickets;
   }
 
   private async getShopFeaturesWithClient(
@@ -378,6 +407,7 @@ export class ShopFeatureService {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
+    this.notifyShop(shopId);
     return this.getShopFeatures(shopId);
   }
 
@@ -392,5 +422,64 @@ export class ShopFeatureService {
       select: { id: true },
     });
     if (!shop) throw new NotFoundException('Shop not found');
+  }
+
+  async operatingPolicy(
+    { id, model }: { id: string; model: boolean },
+    change?: { input: OperatingPolicyDto; actorId: string },
+  ) {
+    const table = model ? Prisma.sql`shop_models` : Prisma.sql`shops`;
+    const columns = Prisma.join(policyKeys.map((k) => Prisma.raw(k)));
+    const filter = model ? Prisma.empty : Prisma.sql` AND deleted_at IS NULL`;
+    return this.database.$transaction(async (tx) => {
+      const read = async () => {
+        const [row] = await tx.$queryRaw<
+          OperatingPolicyDto[]
+        >`SELECT ${columns} FROM ${table} WHERE id=${id}::uuid ${filter} FOR UPDATE`;
+        if (!row) throw new NotFoundException('Policy target not found');
+        return row;
+      };
+      let values = await read();
+      if (change) {
+        const keys = policyKeys.filter(
+          (key) => change.input[key] !== undefined,
+        );
+        if (
+          !keys.length ||
+          (model && keys.some((k) => change.input[k] === null))
+        )
+          throw new BadRequestException('Provide valid policy values');
+        const fields = keys.map(
+          (k) => Prisma.sql`${Prisma.raw(k)}=${change.input[k]}`,
+        );
+        await tx.$executeRaw`UPDATE ${table} SET ${Prisma.join(fields)} WHERE id=${id}::uuid`;
+        const after = await read();
+        await this.writeAudit(tx, {
+          actorId: change.actorId,
+          shopId: model ? null : id,
+          action: 'operating_policy.updated',
+          entityType: model ? 'shop_model' : 'shop',
+          entityId: id,
+          before: values,
+          after,
+        });
+        values = after;
+      }
+      const defaults = model
+        ? null
+        : ((
+            await tx.$queryRaw<
+              OperatingPolicyDto[]
+            >`SELECT ${columns} FROM shop_models WHERE id=(SELECT business_model_id FROM shops WHERE id=${id}::uuid)`
+          )[0] ?? {
+            cutoff_minutes: 0,
+            reserve_minutes: 30,
+            hold_minutes: 15,
+            deduct_at: 'completion',
+            below_cost: 'approval',
+            allow_shortage: false,
+          });
+      return { values, defaults };
+    });
   }
 }

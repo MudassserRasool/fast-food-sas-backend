@@ -1,3 +1,5 @@
+import { OnlineStock } from '../inventory/online-stock';
+import { Optional } from '@nestjs/common';
 import { retryWriteConflict } from '../../core/database/transaction-context';
 import {
   BadRequestException,
@@ -38,6 +40,7 @@ export class ReceiptService {
     private readonly database: PrismaClient,
     private readonly storage: StorageService,
     private readonly pdf: ReceiptPdfAdapter,
+    @Optional() private readonly stock?: OnlineStock,
   ) {}
 
   generate(shopId: string, orderId: string) {
@@ -184,6 +187,12 @@ export class ReceiptService {
     });
     if (!order) throw new NotFoundException('Order not found');
     const itemRows = order.order_items;
+    const units = new Map(
+      (await this.stock?.lines(shopId, orderId, manager))?.map((line) => [
+        line.productId,
+        line.unit,
+      ]),
+    );
     if (!itemRows.length)
       throw new BadRequestException('Order has no receipt items');
     return {
@@ -209,6 +218,7 @@ export class ReceiptService {
       items: itemRows.map((item) => ({
         name: item.name,
         quantity: item.quantity,
+        unit: units.get(String(item.product_id)),
         unitPriceMinor: item.unit_price_minor,
         lineTotalMinor: item.line_total_minor,
       })),

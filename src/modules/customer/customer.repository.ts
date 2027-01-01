@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { OnlineStock } from '../inventory/online-stock';
+import { Injectable, Optional } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import {
   runWithTransaction,
@@ -22,7 +23,10 @@ export interface CustomerOrderRecord {
 
 @Injectable()
 export class CustomerRepository {
-  constructor(private readonly database: PrismaClient) {}
+  constructor(
+    private readonly database: PrismaClient,
+    @Optional() private readonly stock?: OnlineStock,
+  ) {}
 
   list(shopId: string, page: number, limit: number, search?: string) {
     const filter = { contains: search, mode: 'insensitive' as const };
@@ -46,6 +50,88 @@ export class CustomerRepository {
     return this.database.customers.findFirst({
       where: { shopId, id, deletedAt: null },
     });
+  }
+
+  async cart(shopId: string, customerId: string) {
+    const saved = await this.database.customer_carts.findUnique({
+      where: {
+        customer_id_shop_id: { customer_id: customerId, shop_id: shopId },
+      },
+    });
+    const items = Array.isArray(saved?.items)
+      ? (saved.items as Array<Record<string, unknown>>)
+      : [];
+    const ids = items
+      .map((item) => (typeof item.productId === 'string' ? item.productId : ''))
+      .filter(Boolean);
+    const products = ids.length
+      ? await this.database.products.findMany({
+          where: { shopId, id: { in: ids }, deletedAt: null },
+          select: {
+            id: true,
+            name: true,
+            priceMinor: true,
+            prepTimeMinutes: true,
+            isActive: true,
+            isOutOfStock: true,
+          },
+        })
+      : [];
+    const config = await this.stock?.config(
+      shopId,
+      products.map((p) => p.id),
+    );
+    const current = new Map(products.map((product) => [product.id, product]));
+    return items.map((item) => {
+      const product = current.get(String(item.productId));
+      if (!product || !product.isActive || product.isOutOfStock)
+        return { ...item, unavailable: true };
+      const itemConfig = config?.get(product.id);
+      const unit = itemConfig?.unit ?? 'piece';
+      const minimum = itemConfig?.minimum ?? 1;
+      const available = itemConfig?.available ?? null;
+      const oldPrice = Number(item.unitPrice);
+      const unitPrice = product.priceMinor / 100;
+      return {
+        ...item,
+        name: product.name,
+        unitPrice,
+        prepTimeMinutes: product.prepTimeMinutes,
+        ...(itemConfig || item.unit != null
+          ? { unit, minimum, available }
+          : {}),
+        unavailable:
+          !!itemConfig?.isPaused ||
+          itemConfig?.onlineEnabled === false ||
+          (available !== null && available < Number(item.quantity)) ||
+          Number(item.quantity) < minimum ||
+          (unit === 'piece' && Number(item.quantity) > 99) ||
+          (item.unit != null && item.unit !== unit) ||
+          (item.amountMinor != null &&
+            (unit === 'piece' ||
+              Math.floor(
+                (Number(item.amountMinor) * 1000) / product.priceMinor,
+              ) !== item.quantity)),
+        ...(Number.isFinite(oldPrice) && oldPrice !== unitPrice
+          ? { previousUnitPrice: oldPrice }
+          : {}),
+      };
+    });
+  }
+
+  async saveCart(shopId: string, customerId: string, items: unknown[]) {
+    await this.database.customer_carts.upsert({
+      where: {
+        customer_id_shop_id: { customer_id: customerId, shop_id: shopId },
+      },
+      create: {
+        customer_id: customerId,
+        shop_id: shopId,
+        items: items as never,
+      },
+      update: { items: items as never },
+    });
+    return { items };
   }
 
   async verifiedCustomer(

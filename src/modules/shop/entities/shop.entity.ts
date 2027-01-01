@@ -13,6 +13,48 @@ import {
 export class Shop {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
+  @Column({
+    name: 'khata_owner_pin_salt',
+    type: 'text',
+    nullable: true,
+    select: false,
+  })
+  khataOwnerPinSalt?: string | null;
+  @Column({
+    name: 'khata_owner_pin_hash',
+    type: 'text',
+    nullable: true,
+    select: false,
+  })
+  khataOwnerPinHash?: string | null;
+  @Column({
+    name: 'khata_owner_pin_failures',
+    type: 'integer',
+    default: 0,
+    select: false,
+  })
+  khataOwnerPinFailures?: number;
+  @Column({
+    name: 'khata_owner_pin_locked_until',
+    type: 'timestamptz',
+    nullable: true,
+    select: false,
+  })
+  khataOwnerPinLockedUntil?: Date | null;
+  @Column({ name: 'business_model_id', type: 'uuid', nullable: true })
+  businessModelId!: string | null;
+  @Column({ name: 'cutoff_minutes', type: 'integer', nullable: true })
+  cutoffMinutes!: number | null;
+  @Column({ name: 'hold_minutes', type: 'integer', nullable: true })
+  holdMinutes!: number | null;
+  @Column({ name: 'reserve_minutes', type: 'integer', nullable: true })
+  reserveMinutes!: number | null;
+  @Column({ name: 'deduct_at', type: 'text', nullable: true })
+  deductAt!: string | null;
+  @Column({ name: 'allow_shortage', type: 'boolean', nullable: true })
+  allowShortage!: boolean | null;
+  @Column({ name: 'below_cost', type: 'text', nullable: true })
+  belowCost!: string | null;
   @Column({ name: 'slug', type: 'text', nullable: false })
   slug!: string;
   @Column({ name: 'name', type: 'text', nullable: false })

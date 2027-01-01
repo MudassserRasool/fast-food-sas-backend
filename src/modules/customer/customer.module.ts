@@ -1,3 +1,4 @@
+import { InventoryModule } from '../inventory/inventory.module';
 import { CustomerJwtStrategy } from './strategies/customer-jwt.strategy';
 import { PassportModule } from '@nestjs/passport';
 import { Module } from '@nestjs/common';
@@ -10,7 +11,13 @@ import { CustomerPanelController } from './customer-panel.controller';
 import { RealtimeModule } from '../../core/realtime/realtime.module';
 
 @Module({
-  imports: [DatabaseModule, AuthModule, PassportModule, RealtimeModule],
+  imports: [
+    InventoryModule,
+    DatabaseModule,
+    AuthModule,
+    PassportModule,
+    RealtimeModule,
+  ],
   controllers: [CustomerController, CustomerPanelController],
   providers: [CustomerRepository, CustomerService, CustomerJwtStrategy],
   exports: [CustomerService],

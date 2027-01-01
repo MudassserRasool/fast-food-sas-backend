@@ -37,6 +37,7 @@ function socket(id: string, auth: Record<string, unknown>) {
     handshake: { auth, headers: {} },
     data: {} as Record<string, unknown>,
     join: jest.fn(),
+    emit: jest.fn(),
     disconnect: jest.fn(),
   } as unknown as Socket;
 }
@@ -85,6 +86,7 @@ describe('RealtimeGateway', () => {
     });
     const client = socket('panel-1', { token: token() });
     await gateway.handleConnection(client);
+    expect(client.emit as jest.Mock).toHaveBeenCalledWith('session.ready');
     expect(client.join as jest.Mock).toHaveBeenCalledWith(`shop:${shopId}`);
     expect((client.data as Record<string, unknown>).identity).toMatchObject({
       kind: 'panel',
@@ -105,6 +107,9 @@ describe('RealtimeGateway', () => {
       token: token('food-saas-panel', { exp: 1 }),
     });
     await gateway.handleConnection(expired);
+    for (const client of [invalid, revoked, expired]) {
+      expect(client.emit as jest.Mock).not.toHaveBeenCalled();
+    }
     expect(expired.disconnect as jest.Mock).toHaveBeenCalledWith(true);
   });
 

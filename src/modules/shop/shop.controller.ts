@@ -9,6 +9,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -115,10 +116,51 @@ export class ShopController {
     return this.shops.update(id, input);
   }
 
+  @Get(':id/domains')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SuperAdmin)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'List domain verification records (super admin)' })
+  domains(@Param('id', ParseUUIDPipe) id: string) {
+    return this.shops.domainRequests(id);
+  }
+
+  @Post(':id/domains/:domainId/retry')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SuperAdmin)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Retry a pending domain verification (super admin)',
+  })
+  retryDomain(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('domainId', ParseUUIDPipe) domainId: string,
+  ) {
+    return this.shops.retryDomain(id, domainId);
+  }
+
+  @Delete(':id/domains/:domainId')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SuperAdmin)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Cancel or remove a shop domain (super admin)' })
+  cancelDomain(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('domainId', ParseUUIDPipe) domainId: string,
+  ) {
+    return this.shops.cancelDomain(id, domainId);
+  }
+
   @Get('public/domain')
   @ApiOperation({ summary: 'Resolve a connected storefront hostname (public)' })
   publicDomain(@Query('hostname') hostname: string) {
     return this.shops.publicByDomain(hostname);
+  }
+
+  @Get('public/domain/certificate-approval')
+  @ApiOperation({ summary: 'Approve a pending on-demand certificate request' })
+  certificateApproval(@Query('hostname') hostname: string) {
+    return this.shops.certificateApproved(hostname);
   }
 
   @Get('public/:slug')

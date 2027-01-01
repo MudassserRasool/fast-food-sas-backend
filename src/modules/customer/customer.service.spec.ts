@@ -12,6 +12,8 @@ describe('CustomerService', () => {
     createSession: jest.fn(),
     session: jest.fn(),
     revoke: jest.fn(),
+    cart: jest.fn(),
+    saveCart: jest.fn(),
   } as unknown as jest.Mocked<CustomerRepository>;
   const jwt = {
     signAsync: jest.fn().mockResolvedValue('token'),
@@ -59,6 +61,25 @@ describe('CustomerService', () => {
     expect(jwt.signAsync).toHaveBeenCalledWith(
       { sub: 'customer', sid: 'session', shopId: 'shop' },
       { audience: 'food-saas-customer', expiresIn: 86400 },
+    );
+  });
+
+  it('reads and writes carts using both authenticated customer and shop identity', async () => {
+    const items = [{ productId: 'p1', quantity: 2 }];
+    repository.cart.mockResolvedValue(items as never);
+    repository.saveCart.mockResolvedValue({ items } as never);
+    const identity = {
+      customerId: 'customer-a',
+      sessionId: 's',
+      shopId: 'shop-a',
+    };
+    await expect(service.cart(identity)).resolves.toBe(items);
+    await expect(service.saveCart(identity, items)).resolves.toEqual({ items });
+    expect(repository.cart).toHaveBeenCalledWith('shop-a', 'customer-a');
+    expect(repository.saveCart).toHaveBeenCalledWith(
+      'shop-a',
+      'customer-a',
+      items,
     );
   });
 
