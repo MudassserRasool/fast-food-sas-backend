@@ -78,6 +78,22 @@ describe('ProductImportService', () => {
     expect(result.rows[0].warnings).toEqual(['Missing image: missing.png']);
     expect(result.valid).toBe(1);
   });
+  it('reports invalid image signatures during validation', async () => {
+    const zip = new AdmZip();
+    zip.addFile('missing.png', Buffer.from('not a PNG image'));
+    batch.zipPath = 'private/zip';
+    storage.read.mockImplementation((path) =>
+      Promise.resolve(path === 'private/zip' ? zip.toBuffer() : csv),
+    );
+
+    const result = await service.validate('shop', 'batch');
+
+    expect(result.rows[0].errors).toContain(
+      'Invalid image signature: missing.png',
+    );
+    expect(result.valid).toBe(0);
+    expect(result.skipped).toBe(1);
+  });
   it('requires a CSV before validation', async () => {
     batch.csvPath = null;
     await expect(service.validate('shop', 'batch')).rejects.toThrow();

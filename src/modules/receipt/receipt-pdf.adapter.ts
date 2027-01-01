@@ -65,34 +65,62 @@ export class PdfKitReceiptAdapter implements ReceiptPdfAdapter {
       if (data.address) document.text(`Address: ${data.address}`);
       document.moveDown();
       document.font('Helvetica-Bold');
-      document.text('Item', 48, document.y, { continued: true, width: 245 });
-      document.text('Qty', { continued: true, width: 42, align: 'right' });
-      document.text('Unit price', {
-        continued: true,
-        width: 90,
+      const itemColumn = { x: 48, width: 245 };
+      const quantityColumn = { x: 300, width: 38 };
+      const unitPriceColumn = { x: 348, width: 95 };
+      const totalColumn = { x: 448, width: 99 };
+      const headerY = document.y;
+      document.text('Item', itemColumn.x, headerY, {
+        width: itemColumn.width,
+      });
+      document.text('Qty', quantityColumn.x, headerY, {
+        width: quantityColumn.width,
         align: 'right',
       });
-      document.text('Total', { width: 75, align: 'right' });
+      document.text('Unit price', unitPriceColumn.x, headerY, {
+        width: unitPriceColumn.width,
+        align: 'right',
+      });
+      document.text('Total', totalColumn.x, headerY, {
+        width: totalColumn.width,
+        align: 'right',
+      });
+      document.y = headerY + document.currentLineHeight();
+      document.x = itemColumn.x;
       document.font('Helvetica');
       for (const item of data.items) {
-        document.text(item.name, 48, document.y, {
-          continued: true,
-          width: 245,
+        const rowY = document.y;
+        document.text(item.name, itemColumn.x, rowY, {
+          width: itemColumn.width,
         });
-        document.text(String(item.quantity), {
-          continued: true,
-          width: 42,
+        const itemBottomY = document.y;
+        document.text(String(item.quantity), quantityColumn.x, rowY, {
+          width: quantityColumn.width,
           align: 'right',
         });
-        document.text(formatMoney(item.unitPriceMinor), {
-          continued: true,
-          width: 90,
-          align: 'right',
-        });
-        document.text(formatMoney(item.lineTotalMinor), {
-          width: 75,
-          align: 'right',
-        });
+        document.text(
+          formatMoney(item.unitPriceMinor),
+          unitPriceColumn.x,
+          rowY,
+          {
+            width: unitPriceColumn.width,
+            align: 'right',
+          },
+        );
+        document.text(
+          formatMoney(item.lineTotalMinor),
+          totalColumn.x,
+          rowY,
+          {
+            width: totalColumn.width,
+            align: 'right',
+          },
+        );
+        document.y = Math.max(
+          itemBottomY,
+          rowY + document.currentLineHeight(),
+        );
+        document.x = itemColumn.x;
       }
       document.moveDown();
       document.text(`Subtotal: ${formatMoney(data.subtotalMinor)}`, {

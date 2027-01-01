@@ -1,11 +1,23 @@
+import { copyFile, mkdir } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { DataSource } from 'typeorm';
 import { databaseOptions } from '../src/core/database/database-options';
+
+export async function seedToneFixture(
+  storageRoot = resolve(process.env.STORAGE_PATH ?? './storage'),
+) {
+  const toneFixturePath = resolve(storageRoot, 'fixtures/chime.wav');
+  await mkdir(dirname(toneFixturePath), { recursive: true });
+  await copyFile(resolve(__dirname, 'fixtures/chime.wav'), toneFixturePath);
+}
 
 export async function seed() {
   const url = URL.parse(process.env.DATABASE_URL ?? '');
   if (!url || !['/food_dev', '/food_test'].includes(url.pathname)) {
     throw new Error('Fixtures require a food_dev or food_test database');
   }
+  await seedToneFixture();
+
   const database = await new DataSource(
     databaseOptions(process.env),
   ).initialize();

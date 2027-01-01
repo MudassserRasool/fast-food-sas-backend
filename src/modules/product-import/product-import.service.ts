@@ -13,6 +13,20 @@ import {
 import { ProductService } from '../product/product.service';
 import { IMPORT_COLUMNS, parseCsv, readZip } from './import-parser';
 
+function imageExtension(bytes: Buffer): 'png' | 'jpg' | null {
+  if (
+    bytes
+      .subarray(0, 8)
+      .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+  ) {
+    return 'png';
+  }
+  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) {
+    return 'jpg';
+  }
+  return null;
+}
+
 @Injectable()
 export class ProductImportService {
   constructor(
@@ -104,8 +118,12 @@ export class ProductImportService {
         row.errors.push('Duplicate product name in shop');
       }
       for (const filename of row.images) {
-        if (!images.has(filename))
+        const image = images.get(filename);
+        if (!image) {
           row.warnings.push('Missing image: ' + filename);
+        } else if (!imageExtension(image)) {
+          row.errors.push('Invalid image signature: ' + filename);
+        }
       }
     }
     const sourceHash = this.sourceHash(csv, zip);
@@ -163,12 +181,8 @@ export class ProductImportService {
             for (const filename of row.images) {
               const bytes = images.get(filename);
               if (!bytes) continue;
-              const png = bytes
-                .subarray(0, 8)
-                .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-              const jpeg =
-                bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
-              if (!png && !jpeg)
+              const extension = imageExtension(bytes);
+              if (!extension)
                 throw new BadRequestException(
                   'Invalid image signature: ' + filename,
                 );
@@ -176,7 +190,7 @@ export class ProductImportService {
                 ownerId: shopId,
                 resourceId: productId,
                 visibility: StorageVisibility.Public,
-                extension: png ? 'png' : 'jpg',
+                extension,
                 bytes,
               });
               written.push(path);
