@@ -8,6 +8,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ProductRepository } from './product.repository';
 import { CategoryService } from '../category/category.service';
@@ -16,6 +17,7 @@ import { ListProductsDto } from './dto/list-products.dto';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { PublicShopState } from '../../common/constants/shop-state';
+import { ShopFeatureService } from '../shop-feature/shop-feature.service';
 
 @Injectable()
 export class ProductService {
@@ -24,6 +26,7 @@ export class ProductService {
     private readonly categories: CategoryService,
     private readonly shops: ShopService,
     private readonly storage: StorageService,
+    @Optional() private readonly shopFeatures?: ShopFeatureService,
   ) {}
 
   async importProduct(
@@ -79,6 +82,8 @@ export class ProductService {
 
   async publicMenu(slug: string, input: ListProductsDto) {
     const shop = await this.shops.publicBySlug(slug);
+    if (this.shopFeatures && !(await this.shopFeatures.isEnabled(shop.id, 'onlineOrders')))
+      throw new ForbiddenException('Online ordering is not enabled for this shop');
     if (
       ![PublicShopState.Open, PublicShopState.BlockCheckout].includes(
         shop.state,
@@ -199,6 +204,8 @@ export class ProductService {
 
   async publicImage(slug: string, productId: string, imageId: string) {
     const shop = await this.shops.publicBySlug(slug);
+    if (this.shopFeatures && !(await this.shopFeatures.isEnabled(shop.id, 'onlineOrders')))
+      throw new ForbiddenException('Online ordering is not enabled for this shop');
     if (
       ![PublicShopState.Open, PublicShopState.BlockCheckout].includes(
         shop.state,

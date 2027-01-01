@@ -3,6 +3,25 @@ import { DataSource } from 'typeorm';
 import { databaseOptions } from '../src/core/database/database-options';
 import { testDatabaseUrl } from './test-database';
 
+const PANSARI_THEME_TIMESTAMP = 1765800011000;
+
+async function rollbackNewerMigrations(
+  database: DataSource,
+  runner: ReturnType<DataSource['createQueryRunner']>,
+) {
+  while (true) {
+    const rows = (await runner.query(
+      'SELECT timestamp FROM migrations ORDER BY timestamp DESC LIMIT 1',
+    )) as { timestamp: string | number }[];
+    if (
+      rows.length === 0 ||
+      Number(rows[0].timestamp) <= PANSARI_THEME_TIMESTAMP
+    )
+      return;
+    await database.undoLastMigration();
+  }
+}
+
 describe('Database migrations', () => {
   it('applies, rolls back, and reapplies the core schema', async () => {
     const database = await new DataSource(
@@ -43,6 +62,7 @@ describe('Database migrations', () => {
         { slug: 'theme-shop', store_theme: 'pansari' },
       ]);
 
+      await rollbackNewerMigrations(database, runner);
       await database.undoLastMigration(); // Pansari theme constraint
       themes = (await runner.query(
         "SELECT slug, store_theme FROM shops WHERE slug IN ('existing-shop', 'theme-shop') ORDER BY slug",
@@ -63,6 +83,7 @@ describe('Database migrations', () => {
       await runner.query(
         "UPDATE shops SET store_theme = 'pansari' WHERE slug = 'theme-shop'",
       );
+      await rollbackNewerMigrations(database, runner);
       await database.undoLastMigration(); // Pansari theme constraint
       await database.undoLastMigration(); // Storefront theme column
       expect(await runner.hasColumn('shops', 'store_theme')).toBe(false);

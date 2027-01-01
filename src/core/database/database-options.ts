@@ -31,6 +31,7 @@ import { OrderPerformanceIndexes1765800008000 } from './migrations/1765800008000
 import { ShopkeeperPasswordSetup1765800009000 } from './migrations/1765800009000-shopkeeper-password-setup';
 import { StorefrontTheme1765800010000 } from './migrations/1765800010000-storefront-theme';
 import { PansariStoreTheme1765800011000 } from './migrations/1765800011000-pansari-store-theme';
+import { ShopFeatureControls1765800014000 } from './migrations/1765800014000-shop-feature-controls';
 
 export function databaseOptions(env: Record<string, unknown>) {
   return {
@@ -70,6 +71,7 @@ export function databaseOptions(env: Record<string, unknown>) {
       ShopkeeperPasswordSetup1765800009000,
       StorefrontTheme1765800010000,
       PansariStoreTheme1765800011000,
+      ShopFeatureControls1765800014000,
     ],
     synchronize: false,
     extra: {

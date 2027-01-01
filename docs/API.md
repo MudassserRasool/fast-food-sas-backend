@@ -178,3 +178,22 @@ Dates are inclusive Asia/Karachi calendar days. If only one date is provided, it
 ## Tenant isolation regression coverage
 
 The PostgreSQL-backed HTTP tenant regression seeds two shops and checks panel profile scoping, category and product listing and writes, image operations, import batch CSV/ZIP uploads, blocked numbers, customer lists, OTP session reveal and cross-shop slug denial, customer order history, shop order reads and transitions, receipt operations, and dashboard statistics. It verifies forged shop IDs are rejected, cross-shop customer checkout is denied, idempotent deletes do not mutate another shop's records, and shopkeepers cannot access platform-wide management routes. A separate suite runs eight independent guest checkouts concurrently with distinct idempotency keys and verifies unique order creation. Public slug/domain lookup, guest credentials, and customer account history are intentionally different grants and are exercised with their owning credentials. New tenant-scoped endpoints must add a corresponding wrong-shop regression case.
+
+## Phase 12 · Shop models and feature access
+
+| Operation                                      | Endpoint                                     | Access         |
+| ---------------------------------------------- | -------------------------------------------- | -------------- |
+| List business models and assignment counts     | `GET /api/v1/shop-models`                    | Super admin    |
+| Create a business model                        | `POST /api/v1/shop-models`                   | Super admin    |
+| Edit model defaults                            | `PATCH /api/v1/shop-models/:id`              | Super admin    |
+| Read effective features for the signed-in shop | `GET /api/v1/shops/me/features`              | Own shopkeeper |
+| Set or reset shop overrides                    | `PATCH /api/v1/shops/me/features`            | Own shopkeeper |
+| Read another shop's effective features         | `GET /api/v1/shops/:shopId/features`         | Super admin    |
+| Set or reset a shop's overrides                | `PATCH /api/v1/shops/:shopId/features`       | Super admin    |
+| Assign or clear the business model             | `PATCH /api/v1/shops/:shopId/business-model` | Super admin    |
+
+Model bodies use `{ key, name, description?, features }`; `features` is a boolean map over `onlineOrders`, `pos`, `inventory`, `kitchenDisplay`, `kitchenTickets`, `customerKhata`, `supplierKhata`, `expenses`, `cashReconciliation`, `reports`, and `staffAttendance`. Model edits affect assigned shops immediately where no shop override exists. An override body is `{ overrides: { featureKey: true | false | null } }`; `null` removes the override and resumes inheritance. The effective response includes `businessModelId`, `model`, `features`, `overrides`, and `sources` (`shop_override`, `business_model`, `legacy_default`, or `off`). The existing login payload is unchanged; panels fetch this resource after authentication.
+
+The seeded Fast Food and Kiryana models both enable online orders, POS, inventory, supplier Khata, expenses, cash reconciliation, reports, and staff attendance. Fast Food enables kitchen display and tickets; Kiryana enables customer Khata. Existing shops without a model preserve online ordering and reporting; new POS and inventory access defaults off. Shopkeeper authentication continues to reject pending and suspended shops. When online orders are disabled, public menu and image routes, payment proof upload, and checkout are denied. Panel modules can use `FeatureGuard` with `@RequiresFeature(ShopFeature.inventory)` to enforce effective access on each request; super admins bypass the feature check.
+
+Model changes, model assignment, and override changes are written to `audit_logs` with the actor and before/after values. Feature resolution reads persisted defaults and overrides on each request, so model changes propagate without a session refresh.

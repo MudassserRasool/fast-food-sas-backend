@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
   PayloadTooLargeException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -38,6 +39,7 @@ import { OrderRepository, type CheckoutUploadRecord } from './order.repository';
 import { priceCheckout } from './checkout-pricing';
 import type { CheckoutDto } from './dto/checkout.dto';
 import type { ListOrdersDto } from './dto/list-orders.dto';
+import { ShopFeatureService } from '../shop-feature/shop-feature.service';
 
 interface CanonicalCheckout {
   items: CheckoutDto['items'];
@@ -74,6 +76,7 @@ export class OrderService {
     private readonly shareLinks: ShareLinkService,
     private readonly config: ConfigService,
     private readonly realtime: RealtimeService,
+    @Optional() private readonly shopFeatures?: ShopFeatureService,
   ) {
     this.apiUrl = resolvePublicApiUrl(
       config.get<string>('PUBLIC_API_URL'),
@@ -96,8 +99,10 @@ export class OrderService {
       );
     const extension = this.imageExtension(file.buffer, file.mimetype);
     const phone = normalizePhone(rawPhone);
+    const shopId = await this.shopIdForSlug(slug);
+    await this.assertOnlineOrders(shopId);
     const writtenPath = await this.storage.write({
-      ownerId: await this.shopIdForSlug(slug),
+      ownerId: shopId,
       bytes: file.buffer,
       extension,
       visibility: StorageVisibility.Private,
@@ -150,6 +155,7 @@ export class OrderService {
       const shop = await this.repository.shopBySlug(slug, context.manager);
       if (!shop) throw new NotFoundException('Shop not found');
       if (shop.status !== 'approved') throw this.shopUnavailable();
+      await this.assertOnlineOrders(shop.id);
       const canonical = await this.canonicalize(
         input,
         shop.id,
@@ -1010,6 +1016,15 @@ export class OrderService {
       if (!shop) throw new NotFoundException('Shop not found');
       return shop.id;
     });
+  }
+
+  private async assertOnlineOrders(shopId: string) {
+    if (
+      this.shopFeatures &&
+      !(await this.shopFeatures.isEnabled(shopId, 'onlineOrders'))
+    ) {
+      throw new ForbiddenException('Online ordering is not enabled for this shop');
+    }
   }
 
   private dayBoundary(value: string, end: boolean) {

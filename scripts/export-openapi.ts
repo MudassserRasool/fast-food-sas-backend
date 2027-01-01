@@ -1,5 +1,6 @@
 import { writeFile } from 'node:fs/promises';
-import { NestFactory } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
+import { PrismaClient } from '@prisma/client';
 import { AppModule } from '../src/app.module';
 import {
   createOpenApiDocument,
@@ -7,7 +8,16 @@ import {
 } from '../src/config/configure-app';
 
 async function exportOpenApi() {
-  const app = await NestFactory.create(AppModule, { logger: false });
+  // Build the application with an inert database so exporting the contract
+  // cannot trigger schedulers or connect to a developer's existing database.
+  const testingModule = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(PrismaClient)
+    .useValue({
+      shop_domains: { findMany: () => Promise.resolve([]) },
+      $disconnect: () => Promise.resolve(),
+    })
+    .compile();
+  const app = testingModule.createNestApplication({ logger: false });
   try {
     configureApp(app);
     await app.init();

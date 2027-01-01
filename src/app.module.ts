@@ -21,6 +21,7 @@ import { RealtimeModule } from './core/realtime/realtime.module';
 import { ReceiptModule } from './modules/receipt/receipt.module';
 import { StatsModule } from './modules/stats/stats.module';
 import { SchedulerModule } from './core/scheduler/scheduler.module';
+import { ShopFeatureModule } from './modules/shop-feature/shop-feature.module';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { SchedulerModule } from './core/scheduler/scheduler.module';
     DatabaseModule,
     AuthModule,
     ShopModule,
+    ShopFeatureModule,
     CategoryModule,
     ProductModule,
     ProductImportModule,

@@ -2769,6 +2769,246 @@
           "Dashboard statistics"
         ]
       }
+    },
+    "/api/v1/shop-models": {
+      "get": {
+        "operationId": "ShopModelController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List business models and their feature defaults",
+        "tags": [
+          "Shop models"
+        ]
+      },
+      "post": {
+        "operationId": "ShopModelController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShopModelDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a business model",
+        "tags": [
+          "Shop models"
+        ]
+      }
+    },
+    "/api/v1/shop-models/{id}": {
+      "patch": {
+        "operationId": "ShopModelController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShopModelDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit business model defaults",
+        "tags": [
+          "Shop models"
+        ]
+      }
+    },
+    "/api/v1/shops/me/features": {
+      "get": {
+        "operationId": "ShopFeatureController_own",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read effective feature access for the signed-in shop",
+        "tags": [
+          "Shop features"
+        ]
+      },
+      "patch": {
+        "operationId": "ShopFeatureController_updateOwn",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShopFeatureOverridesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set or reset shop feature overrides",
+        "tags": [
+          "Shop features"
+        ]
+      }
+    },
+    "/api/v1/shops/{shopId}/features": {
+      "get": {
+        "operationId": "ShopFeatureController_get",
+        "parameters": [
+          {
+            "name": "shopId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read effective feature access for a shop (super admin)",
+        "tags": [
+          "Shop features"
+        ]
+      },
+      "patch": {
+        "operationId": "ShopFeatureController_update",
+        "parameters": [
+          {
+            "name": "shopId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShopFeatureOverridesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set or reset shop feature overrides (super admin)",
+        "tags": [
+          "Shop features"
+        ]
+      }
+    },
+    "/api/v1/shops/{shopId}/business-model": {
+      "patch": {
+        "operationId": "ShopFeatureController_assignModel",
+        "parameters": [
+          {
+            "name": "shopId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignShopModelDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Assign or clear a shop business model",
+        "tags": [
+          "Shop features"
+        ]
+      }
     }
   },
   "info": {
@@ -3303,6 +3543,73 @@
         },
         "required": [
           "action"
+        ]
+      },
+      "ShopModelDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "example": "fast_food"
+          },
+          "name": {
+            "type": "string",
+            "example": "Fast Food"
+          },
+          "description": {
+            "type": "object",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "features": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "example": {
+              "onlineOrders": true,
+              "pos": true,
+              "inventory": true
+            }
+          }
+        }
+      },
+      "ShopFeatureOverridesDto": {
+        "type": "object",
+        "properties": {
+          "overrides": {
+            "type": "object",
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "example": {
+              "pos": true,
+              "kitchenDisplay": null
+            }
+          }
+        },
+        "required": [
+          "overrides"
+        ]
+      },
+      "AssignShopModelDto": {
+        "type": "object",
+        "properties": {
+          "businessModelId": {
+            "type": "object",
+            "nullable": true,
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "businessModelId"
         ]
       }
     }

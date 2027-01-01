@@ -8,6 +8,7 @@ import { AuthModule } from '../auth/auth.module';
 import { ProductController } from './product.controller';
 import { ProductService } from './product.service';
 import { ProductRepository } from './product.repository';
+import { ShopFeatureModule } from '../shop-feature/shop-feature.module';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { ProductRepository } from './product.repository';
     AuthModule,
     CategoryModule,
     ShopModule,
+    ShopFeatureModule,
   ],
   controllers: [ProductController, PublicMenuController],
   providers: [ProductService, ProductRepository],

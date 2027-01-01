@@ -365,6 +365,7 @@ model shops {
   createdAt              DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   storeTheme             String                @default("restaurant") @map("store_theme")
+  businessModelId        String?               @map("business_model_id") @db.Uuid
   audit_logs             audit_logs[]
   blocked_numbers        blocked_numbers[]
   categories             categories[]
@@ -382,6 +383,37 @@ model shops {
   receipts               receipts[]
   tones                  tones?                @relation(fields: [notificationToneId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   users                  users[]
+  businessModel          shop_models?          @relation(fields: [businessModelId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  featureOverrides       shop_feature_overrides[]
+}
+
+model shop_models {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key         String   @unique
+  name        String
+  description String?
+  features    Json     @default("{}")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  shops       shops[]
+
+  @@map("shop_models")
+}
+
+model shop_feature_overrides {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  shopId      String   @map("shop_id") @db.Uuid
+  featureKey  String   @map("feature_key")
+  enabled     Boolean
+  updatedBy   String   @map("updated_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  shops       shops    @relation(fields: [shopId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users       users    @relation(fields: [updatedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([shopId, featureKey])
+  @@index([shopId], map: "shop_feature_overrides_shop")
+  @@map("shop_feature_overrides")
 }
 
 model tones {
@@ -408,6 +440,7 @@ model users {
   blocked_numbers      blocked_numbers[]
   password_resets      password_resets[]
   refresh_sessions     refresh_sessions[]
+  featureOverrides     shop_feature_overrides[]
   shops                shops?             @relation(fields: [shopId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([shopId], map: "users_shop")
