@@ -27,14 +27,17 @@ import type { PanelIdentity } from '../auth/auth.service';
 import { ShopFeature } from '../shop-feature/shop-feature.constants';
 import {
   CheckoutHeldDto,
+  CancelRunningBillDto,
   CollectPosSaleDto,
   CreatePosSaleDto,
   ExchangePosSaleDto,
   ListPosDto,
   ReturnPosSaleDto,
+  SettleRunningBillDto,
   UpdatePosSettingsDto,
 } from './dto/pos.dto';
 import { PosService } from './pos.service';
+import { PickupStatusDto } from '../order/dto/pickup-status.dto';
 
 type PanelRequest = {
   user: PanelIdentity &
@@ -159,6 +162,74 @@ export class PosController {
   }
 
   @StaffAction('pos.use')
+  @Get('pos/running-bills')
+  runningBills(@Req() request: PanelRequest, @Query() query: ListPosDto) {
+    return this.pos.listRunningBills(
+      request.user.shopId!,
+      query.page,
+      query.limit,
+    );
+  }
+
+  @StaffAction('pos.use')
+  @Get('pos/running-bills/:saleId')
+  runningBill(
+    @Req() request: PanelRequest,
+    @Param('saleId', ParseUUIDPipe) saleId: string,
+  ) {
+    return this.pos.getSale(request.user.shopId!, saleId);
+  }
+
+  @StaffAction('pos.use', 'payments.collect')
+  @Post('pos/running-bills')
+  createRunningBill(
+    @Req() request: PanelRequest,
+    @Headers('idempotency-key') key: string,
+    @Body() input: CreatePosSaleDto,
+  ) {
+    return this.pos.createRunningBill(
+      request.user.shopId!,
+      request.user.userId,
+      key ?? '',
+      input,
+    );
+  }
+
+  @StaffAction('pos.use', 'payments.collect')
+  @Post('pos/running-bills/:saleId/settlements')
+  settleRunningBill(
+    @Req() request: PanelRequest,
+    @Param('saleId', ParseUUIDPipe) saleId: string,
+    @Headers('idempotency-key') key: string,
+    @Body() input: SettleRunningBillDto,
+  ) {
+    return this.pos.settleRunningBill(
+      request.user.shopId!,
+      request.user.userId,
+      saleId,
+      key ?? '',
+      input,
+    );
+  }
+
+  @StaffAction('pos.use', 'payments.collect')
+  @Post('pos/running-bills/:saleId/cancel')
+  cancelRunningBill(
+    @Req() request: PanelRequest,
+    @Param('saleId', ParseUUIDPipe) saleId: string,
+    @Headers('idempotency-key') key: string,
+    @Body() input: CancelRunningBillDto,
+  ) {
+    return this.pos.cancelRunningBill(
+      request.user.shopId!,
+      request.user.userId,
+      saleId,
+      key ?? '',
+      input,
+    );
+  }
+
+  @StaffAction('pos.use')
   @Get('pos/sales')
   sales(@Req() request: PanelRequest, @Query() query: ListPosDto) {
     return this.pos.listSales(request.user.shopId!, query.page, query.limit);
@@ -171,6 +242,21 @@ export class PosController {
     @Param('saleId', ParseUUIDPipe) saleId: string,
   ) {
     return this.pos.getSale(request.user.shopId!, saleId);
+  }
+
+  @StaffAction('pos.use')
+  @Patch('pos/sales/:saleId/pickup-status')
+  pickupStatus(
+    @Req() request: PanelRequest,
+    @Param('saleId', ParseUUIDPipe) saleId: string,
+    @Body() input: PickupStatusDto,
+  ) {
+    return this.pos.transitionPickupStatus(
+      request.user.shopId!,
+      request.user.userId,
+      saleId,
+      input.pickupStatus,
+    );
   }
 
   @StaffAction('pos.use', 'payments.collect')

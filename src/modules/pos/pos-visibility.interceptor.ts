@@ -11,6 +11,12 @@ import { map } from 'rxjs';
 const privateFields = new Set([
   'costMinor',
   'cost_minor',
+  'manual_cost_minor',
+  'manualCostMinor',
+  'wasted_cost_minor',
+  'wastedCostMinor',
+  'cost_amount_minor',
+  'costAmountMinor',
   'unit_cost_minor',
   'unitCostMinor',
   'recipe_snapshot',

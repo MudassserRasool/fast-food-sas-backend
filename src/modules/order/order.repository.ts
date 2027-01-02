@@ -5,12 +5,14 @@ import {
   type TransactionContext,
 } from '../../core/database/transaction-context';
 import type { OrderStatus, PaymentStatus } from './order.constants';
+import { allocatePickupToken } from './pickup-token';
 
 export interface CheckoutShop {
   id: string;
   status: string;
   whatsapp_number: string | null;
   notification_tone_id: string | null;
+  business_model_key: string | null;
 }
 
 export interface CheckoutProduct {
@@ -49,6 +51,7 @@ export class OrderRepository {
         status: true,
         whatsappNumber: true,
         notificationToneId: true,
+        businessModel: { select: { key: true } },
       },
     });
     return (
@@ -57,6 +60,7 @@ export class OrderRepository {
         status: shop.status,
         whatsapp_number: shop.whatsappNumber,
         notification_tone_id: shop.notificationToneId,
+        business_model_key: shop.businessModel?.key ?? null,
       }
     );
   }
@@ -146,6 +150,10 @@ export class OrderRepository {
     return 'FS-' + counter.last_number.toString().padStart(6, '0');
   }
 
+  nextPickupToken(shopId: string, context: TransactionContext) {
+    return allocatePickupToken(context.manager, shopId);
+  }
+
   async createOrder(
     input: {
       shopId: string;
@@ -155,6 +163,7 @@ export class OrderRepository {
       customerPhone: string;
       address: string | null;
       notes: string | null;
+      fulfillmentMode: 'delivery' | 'takeaway';
       paymentMethod: string;
       paymentStatus: PaymentStatus;
       subtotalMinor: number;
@@ -173,6 +182,7 @@ export class OrderRepository {
         customer_phone: input.customerPhone,
         address: input.address,
         notes: input.notes,
+        fulfillment_mode: input.fulfillmentMode,
         payment_method: input.paymentMethod,
         payment_status: input.paymentStatus,
         subtotal_minor: input.subtotalMinor,
@@ -314,6 +324,19 @@ export class OrderRepository {
         created_at: true,
       },
     });
+  }
+
+  async paymentBalance(
+    shopId: string,
+    orderId: string,
+    manager?: Prisma.TransactionClient,
+  ) {
+    const [row] = await (manager ?? this.database).$queryRaw<
+      Array<{ paid_minor: number }>
+    >`
+      SELECT coalesce(sum(amount_minor),0)::int AS paid_minor FROM order_payments
+      WHERE shop_id=${shopId}::uuid AND order_id=${orderId}::uuid`;
+    return Number(row?.paid_minor ?? 0);
   }
 
   async attachUpload(

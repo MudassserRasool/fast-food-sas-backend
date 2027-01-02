@@ -33,6 +33,7 @@ import {
   CreateStaffRoleDto,
   LeaveDecisionDto,
   LocationSettingsDto,
+  RecoverMissedBreakDto,
   StaffLeaveAllowanceDto,
   UpdateLeaveTypeDto,
   UpdateStaffDto,
@@ -164,6 +165,16 @@ export class ShopStaffController {
   ) {
     const { shopId, ownerId } = this.shop(request);
     return this.staff.decideBreak(shopId, ownerId, id, input);
+  }
+
+  @Post('attendance/breaks/:id/recover')
+  recoverMissedBreak(
+    @Req() request: { user: PanelIdentity },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: RecoverMissedBreakDto,
+  ) {
+    const { shopId, ownerId } = this.shop(request);
+    return this.staff.recoverMissedBreak(shopId, ownerId, id, input);
   }
 
   @Get('attendance/location')

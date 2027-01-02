@@ -29,32 +29,39 @@ describe('StaffService', () => {
   });
 
   it('retains a failed GPS punch as a correction request with attempted time and reason', async () => {
-    db.$queryRaw
-      .mockResolvedValueOnce([
-        {
-          id: 'staff-a',
-          shop_id: 'shop-a',
-          username: 'ayesha',
-          display_name: 'Ayesha',
-          password_hash: 'hash',
-          status: 'active',
-          must_change_password: false,
-          location_exempt: false,
-        },
-      ])
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([
-        {
-          center_latitude: 31.5204,
-          center_longitude: 74.3587,
-          radius_meters: 75,
-        },
-      ])
-      .mockResolvedValueOnce([{ id: 'correction-a' }]);
+    const tx = {
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([
+          {
+            id: 'staff-a',
+            shop_id: 'shop-a',
+            username: 'ayesha',
+            display_name: 'Ayesha',
+            password_hash: 'hash',
+            status: 'active',
+            must_change_password: false,
+            location_exempt: false,
+          },
+        ])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: 'correction-a' }]),
+    };
+    db.$transaction.mockImplementation(
+      async (work: (transaction: typeof tx) => Promise<unknown>) => work(tx),
+    );
+    db.$queryRaw.mockResolvedValueOnce([
+      {
+        center_latitude: 31.5204,
+        center_longitude: 74.3587,
+        radius_meters: 75,
+      },
+    ]);
 
     const result = await service.punch(staffIdentity, {
       latitude: 31.523,
       longitude: 74.3587,
+      reason: 'Location check failed at the back entrance',
     });
 
     expect(result).toMatchObject({
@@ -63,7 +70,113 @@ describe('StaffService', () => {
       correctionId: 'correction-a',
     });
     expect(result.distanceMeters).toBeGreaterThan(75);
-    expect(db.$queryRaw).toHaveBeenCalledTimes(4);
+    expect(result.reason).toBe('Location check failed at the back entrance');
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(3);
+    expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('records exempt punches without collecting or persisting device coordinates', async () => {
+    const tx = {
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([
+          {
+            id: 'staff-a',
+            shop_id: 'shop-a',
+            username: 'ayesha',
+            display_name: 'Ayesha',
+            password_hash: 'hash',
+            status: 'active',
+            must_change_password: false,
+            location_exempt: true,
+          },
+        ])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: 'punch-a', occurred_at: new Date() }]),
+    };
+    db.$transaction.mockImplementation(
+      async (work: (transaction: typeof tx) => Promise<unknown>) => work(tx),
+    );
+
+    await expect(
+      service.punch(staffIdentity, { latitude: 31.5, longitude: 74.3 }),
+    ).resolves.toMatchObject({
+      verified: true,
+      punchType: 'clock_in',
+      distanceMeters: null,
+    });
+    expect(db.$queryRaw).not.toHaveBeenCalled();
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(4);
+  });
+
+  it('recovers an overlong open break into owner review without silently approving it', async () => {
+    const end = new Date(Date.now() - 60 * 60 * 1000);
+    const start = new Date(end.getTime() - 1560 * 60 * 1000);
+    const tx = {
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([
+          {
+            id: 'break-a',
+            staff_id: 'staff-a',
+            shop_id: 'shop-a',
+            break_key: 'meal',
+            break_name: 'Meal',
+            started_at: start,
+            ended_at: null,
+            total_minutes: null,
+            paid_minutes: null,
+            unpaid_minutes: null,
+            status: 'in_progress',
+            missed_end: false,
+          },
+        ])
+        .mockResolvedValueOnce([{ used_minutes: 0 }]),
+      $executeRaw: jest.fn().mockResolvedValue(1),
+    };
+    db.$transaction.mockImplementation(
+      async (work: (transaction: typeof tx) => Promise<unknown>) => work(tx),
+    );
+    db.$queryRaw.mockResolvedValueOnce([
+      {
+        staff_id: 'staff-a',
+        shop_id: 'shop-a',
+        scheduleType: 'fixed',
+        monthlyTargetMinutes: 0,
+        dailyFallbackMinutes: 480,
+        startMinute: 540,
+        endMinute: 1020,
+        workDays: [1, 2, 3, 4, 5],
+        breakRules: [
+          {
+            key: 'meal',
+            name: 'Meal',
+            paid: false,
+            limitMinutes: 60,
+            excessPolicy: 'review',
+          },
+        ],
+      },
+    ]);
+
+    const result = await service.recoverMissedBreak(
+      'shop-a',
+      'owner-a',
+      'break-a',
+      {
+        endedAt: end.toISOString(),
+        reason: 'Cashier missed the end punch; manager confirmed end time.',
+      },
+    );
+    expect(result).toMatchObject({
+      status: 'review',
+      missedEnd: true,
+      totalMinutes: 1560,
+      paidMinutes: 0,
+      unpaidMinutes: 1560,
+    });
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(2);
   });
 
   it('requires attendance.self before reading own attendance', async () => {
@@ -201,6 +314,8 @@ describe('StaffService', () => {
     const tx = {
       $queryRaw: jest
         .fn()
+        .mockResolvedValueOnce([{ staff_id: 'staff-a' }])
+        .mockResolvedValueOnce([])
         .mockResolvedValueOnce([request])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([]),
@@ -225,6 +340,8 @@ describe('StaffService', () => {
     const tx = {
       $queryRaw: jest
         .fn()
+        .mockResolvedValueOnce([{ staff_id: 'staff-a' }])
+        .mockResolvedValueOnce([])
         .mockResolvedValueOnce([
           { status: 'pending', overlaps_approved: true },
         ]),
@@ -263,6 +380,8 @@ describe('StaffService', () => {
     const tx = {
       $queryRaw: jest
         .fn()
+        .mockResolvedValueOnce([{ staff_id: 'staff-a' }])
+        .mockResolvedValueOnce([])
         .mockResolvedValueOnce([request])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([]),

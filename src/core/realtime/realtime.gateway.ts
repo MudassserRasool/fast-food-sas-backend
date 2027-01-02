@@ -30,6 +30,7 @@ export interface RealtimePayload {
   requestId?: string;
   status?: string;
   paymentStatus?: string;
+  pickupStatus?: string | null;
   revision?: number;
   state?: string;
 }

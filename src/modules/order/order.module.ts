@@ -13,6 +13,7 @@ import { CustomerModule } from '../customer/customer.module';
 import { BlockedNumberModule } from '../blocked-number/blocked-number.module';
 import { RealtimeModule } from '../../core/realtime/realtime.module';
 import { ShopFeatureModule } from '../shop-feature/shop-feature.module';
+import { RegisterModule } from '../register/register.module';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { ShopFeatureModule } from '../shop-feature/shop-feature.module';
     ShopFeatureModule,
     InventoryModule,
     PosModule,
+    RegisterModule,
   ],
   controllers: [OrderController],
   providers: [OrderService, OrderRepository],

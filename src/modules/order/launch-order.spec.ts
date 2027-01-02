@@ -67,6 +67,7 @@ function fixture(
     orderById: jest.fn(),
     orderItems: jest.fn().mockResolvedValue([]),
     orderProofs: jest.fn().mockResolvedValue([]),
+    paymentBalance: jest.fn().mockResolvedValue(0),
     toneForShop: jest.fn().mockResolvedValue('tone'),
     shopOrders: jest.fn().mockResolvedValue({ data: [], total: 0 }),
     customerOrders: jest.fn().mockResolvedValue({ data: [], total: 0 }),
@@ -130,6 +131,14 @@ function fixture(
     : undefined;
   const kitchen = options.kitchen
     ? {
+        paymentRequirement: jest.fn().mockResolvedValue({
+          orderType: 'online',
+          timing: 'after_service',
+          advancePercent: 0,
+          totalMinor: 1200,
+          requiredAdvanceMinor: 0,
+          configured: false,
+        }),
         enqueueOnlineOrder: jest
           .fn()
           .mockResolvedValue({ ticketId: 'ticket', state: 'queued' }),
@@ -220,6 +229,24 @@ describe('OrderService launch integrations', () => {
     expect(review.realtime.publish).toHaveBeenCalledWith(
       'order.review_overdue',
       expect.objectContaining({ revision: 3 }),
+    );
+
+    const partiallyPaid = fixture({ stock: true });
+    partiallyPaid.tx.$queryRaw.mockResolvedValueOnce([
+      {
+        shopId,
+        orderId,
+        payment: PaymentStatus.Unpaid,
+        recordedMinor: 600,
+        revision: 6,
+      },
+    ]);
+    await expect(partiallyPaid.service.expireReservation()).resolves.toBe(true);
+    expect(partiallyPaid.stock!.transition).not.toHaveBeenCalled();
+    expect(partiallyPaid.tx.$executeRaw).toHaveBeenCalled();
+    expect(partiallyPaid.repository.audit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'payment.review_overdue' }),
+      expect.anything(),
     );
 
     const confirmed = fixture({ stock: true });

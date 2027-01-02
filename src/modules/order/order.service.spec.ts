@@ -70,6 +70,11 @@ describe('OrderService', () => {
         },
       ]),
       nextOrderNumber: jest.fn().mockResolvedValue('FS-000001'),
+      nextPickupToken: jest.fn().mockResolvedValue({
+        token: 'P270102-0001',
+        businessDate: '2027-01-02',
+        number: 1,
+      }),
       createOrder: jest
         .fn()
         .mockResolvedValue({ id: '30000000-0000-4000-8000-000000000001' }),
@@ -84,6 +89,7 @@ describe('OrderService', () => {
       getOrder: jest.fn(),
       orderItems: jest.fn().mockResolvedValue([]),
       orderProofs: jest.fn().mockResolvedValue([]),
+      paymentBalance: jest.fn().mockResolvedValue(0),
       shopOrders: jest.fn().mockResolvedValue({ data: [], total: 0 }),
       customerOrders: jest.fn().mockResolvedValue({ data: [], total: 0 }),
       updateOrder: jest.fn(),
@@ -155,12 +161,44 @@ describe('OrderService', () => {
       }),
       expect.anything(),
     );
+    expect(repository.createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ fulfillmentMode: 'delivery', address: null }),
+      expect.anything(),
+    );
     expect(customers.recordOrderCustomer).toHaveBeenCalledWith(
       shopId,
       '+923001234567',
       'Amina',
       expect.anything(),
     );
+  });
+
+  it('canonicalizes Fast Food takeaway checkout without a delivery address', async () => {
+    repository.shopBySlug.mockResolvedValueOnce({
+      id: shopId,
+      status: 'approved',
+      whatsapp_number: null,
+      notification_tone_id: null,
+      business_model_key: 'fast_food',
+    });
+    const result = await service.checkout('shop', 'pickup-key-123', {
+      items: [{ productId, quantity: 1 }],
+      paymentMethod: PaymentMethod.CashOnDelivery,
+      fulfillmentMode: 'takeaway',
+      phone: '03001234567',
+      name: 'Amina',
+      address: 'Delivery only address',
+    });
+    expect(repository.createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ fulfillmentMode: 'takeaway', address: null }),
+      expect.anything(),
+    );
+    expect(result).toMatchObject({
+      fulfillmentMode: 'takeaway',
+      pickupToken: null,
+      pickupBusinessDate: null,
+      pickupStatus: null,
+    });
   });
 
   it('rejects a missing product even if the lookup returns the expected row count', async () => {
@@ -272,6 +310,7 @@ describe('OrderService', () => {
       status: 'suspended',
       whatsapp_number: null,
       notification_tone_id: null,
+      business_model_key: null,
     });
     await expect(
       service.checkout('shop', 'retry-key-123', {
@@ -286,6 +325,7 @@ describe('OrderService', () => {
       status: 'approved',
       whatsapp_number: null,
       notification_tone_id: null,
+      business_model_key: null,
     });
     await expect(
       service.checkout('shop', 'retry-key-123', {
@@ -356,6 +396,11 @@ describe('OrderService', () => {
       customer_phone: '123',
       address: null,
       notes: 'Gate',
+      fulfillment_mode: 'delivery',
+      pickup_token: null,
+      pickup_business_date: null,
+      pickup_number: null,
+      pickup_status: null,
       payment_method: 'cod',
       payment_status: 'unpaid',
       status: 'pending',
@@ -384,6 +429,10 @@ describe('OrderService', () => {
       customerPhone: '123',
       address: null,
       notes: 'Gate',
+      fulfillmentMode: 'delivery',
+      pickupToken: null,
+      pickupBusinessDate: null,
+      pickupStatus: null,
       paymentMethod: 'cod',
       paymentStatus: 'unpaid',
       status: 'pending',
@@ -416,6 +465,8 @@ describe('OrderService', () => {
     repository.getOrder.mockResolvedValue(row);
     expect(await service.getShopOrder(shopId, 'order')).toStrictEqual({
       ...summary,
+      paidMinor: 0,
+      dueMinor: 250,
       items: [],
       paymentProofs: [],
     });

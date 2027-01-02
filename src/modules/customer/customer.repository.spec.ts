@@ -89,4 +89,35 @@ describe('customer cart reconciliation', () => {
       }),
     );
   });
+
+  it('preserves same-product combo variants independently in saved cart JSON', async () => {
+    const items = [
+      {
+        productId: 'combo-product',
+        quantity: 1,
+        combo: { sizeId: 'regular-size', addOns: [] },
+      },
+      {
+        productId: 'combo-product',
+        quantity: 2,
+        combo: {
+          sizeId: 'large-size',
+          addOns: [{ optionId: 'fries-option', quantity: 2 }],
+        },
+      },
+    ];
+    let savedItems: unknown;
+    const upsert = jest.fn((input: { create: { items: unknown } }) => {
+      savedItems = input.create.items;
+      return Promise.resolve({ items });
+    });
+    const database = { customer_carts: { upsert } };
+    const subject = new CustomerRepository(database as never);
+
+    await expect(
+      subject.saveCart('shop-a', 'customer-a', items),
+    ).resolves.toEqual({ items });
+    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(savedItems).toEqual(items);
+  });
 });

@@ -259,6 +259,9 @@ export class ShopService {
       id: shop.id,
       slug: shop.slug,
       name: shop.name,
+      businessModelKey: await this.repository.publicBusinessModelKey(
+        shop.businessModelId ?? null,
+      ),
       logoUrl: shop.logoPath
         ? `shops/${shop.id}/logo?v=${encodeURIComponent(shop.logoPath.split('/').at(-1)!)}`
         : null,

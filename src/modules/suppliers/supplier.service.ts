@@ -29,6 +29,18 @@ import {
 
 type Queryable = PrismaClient | Prisma.TransactionClient;
 
+export type PosReturnSupplierIntakeInput = {
+  shopId: string;
+  actorId: string;
+  saleReturnLineId: string;
+  productId: string;
+  quantity: number;
+  originalCostMinor: number;
+  supplierId: string;
+  purchaseId?: string;
+  reason: string;
+};
+
 interface SupplierRow {
   id: string;
   name: string;
@@ -120,6 +132,137 @@ export class SupplierService {
     private readonly database: PrismaClient,
     private readonly stockLedger: StockLedger,
   ) {}
+
+  /**
+   * Starts a supplier claim for a POS return already received into stock.
+   * The POS return owns the customer refund and stock receipt; this only moves
+   * that received quantity from sellable stock into pending-return quarantine.
+   * The caller owns `tx`, so this operation can share the POS transaction.
+   */
+  async intakePosReturn(
+    tx: Prisma.TransactionClient,
+    input: PosReturnSupplierIntakeInput,
+  ) {
+    const reason = cleanRequired(input.reason, 'Return reason', 1000);
+    if (!Number.isSafeInteger(input.quantity) || input.quantity <= 0)
+      throw new BadRequestException(
+        'Return quantity must be a positive whole number',
+      );
+    if (
+      !Number.isSafeInteger(input.originalCostMinor) ||
+      input.originalCostMinor < 0
+    )
+      throw new BadRequestException(
+        'Original cost must be a non-negative amount',
+      );
+
+    const source = await this.first<{
+      id: string;
+      product_id: string;
+      quantity: bigint;
+      cost_amount_minor: bigint | null;
+      restock: boolean;
+      disposition: string;
+    }>(
+      tx,
+      Prisma.sql`SELECT l.id,l.quantity,l.cost_amount_minor,l.restock,l.disposition,s.product_id
+        FROM sale_return_lines l
+        JOIN sale_lines s ON s.id=l.sale_line_id AND s.sale_id=l.sale_id AND s.shop_id=l.shop_id
+        WHERE l.id=${input.saleReturnLineId}::uuid AND l.shop_id=${input.shopId}::uuid
+        FOR UPDATE OF l`,
+    );
+    if (!source) throw new NotFoundException('POS return line not found');
+    if (source.product_id !== input.productId)
+      throw new ConflictException(
+        'POS return product does not match supplier intake',
+      );
+    if (!source.restock)
+      throw new ConflictException(
+        'POS return line was not received into inventory',
+      );
+    if (source.disposition !== 'supplier_claim')
+      throw new ConflictException(
+        'POS return line is not marked for supplier claim',
+      );
+    if (Number(source.quantity) !== input.quantity)
+      throw new ConflictException(
+        'Supplier intake quantity must match the POS return line',
+      );
+    if (source.cost_amount_minor === null)
+      throw new ConflictException('POS return line has no cost snapshot');
+    if (Number(source.cost_amount_minor) !== input.originalCostMinor)
+      throw new ConflictException(
+        'Original cost does not match the POS return snapshot',
+      );
+
+    const prior = await this.first<{ id: string }>(
+      tx,
+      Prisma.sql`SELECT r.id FROM supplier_return_lines l
+        JOIN supplier_returns r ON r.id=l.return_id AND r.shop_id=l.shop_id
+        WHERE l.shop_id=${input.shopId}::uuid AND l.sale_return_line_id=${input.saleReturnLineId}::uuid`,
+    );
+    if (prior) return this.getReturn(input.shopId, prior.id, tx);
+
+    await this.lockSupplier(tx, input.shopId, input.supplierId);
+    let purchaseLineId: string | null = null;
+    if (input.purchaseId) {
+      const purchase = await this.first<{ id: string }>(
+        tx,
+        Prisma.sql`SELECT id FROM supplier_purchases
+          WHERE id=${input.purchaseId}::uuid AND shop_id=${input.shopId}::uuid
+            AND supplier_id=${input.supplierId}::uuid FOR UPDATE`,
+      );
+      if (!purchase) throw new NotFoundException('Supplier purchase not found');
+      const purchaseLine = await this.first<{ id: string; quantity: number }>(
+        tx,
+        Prisma.sql`SELECT id,quantity FROM supplier_purchase_lines
+          WHERE shop_id=${input.shopId}::uuid AND purchase_id=${input.purchaseId}::uuid
+            AND product_id=${input.productId}::uuid FOR UPDATE`,
+      );
+      if (!purchaseLine)
+        throw new BadRequestException(
+          'Product is not on the referenced purchase',
+        );
+      const claimed = await this.first<{ quantity: bigint | number | string }>(
+        tx,
+        Prisma.sql`SELECT COALESCE(SUM(requested_quantity),0)::bigint AS quantity
+          FROM supplier_return_lines
+          WHERE shop_id=${input.shopId}::uuid AND purchase_line_id=${purchaseLine.id}::uuid`,
+      );
+      if (toMinor(claimed?.quantity) + input.quantity > purchaseLine.quantity)
+        throw new ConflictException(
+          'Supplier return exceeds the unreturned purchase quantity',
+        );
+      purchaseLineId = purchaseLine.id;
+    }
+
+    const header = await this.first<{ id: string }>(
+      tx,
+      Prisma.sql`INSERT INTO supplier_returns(shop_id,supplier_id,purchase_id,reason,created_by)
+        VALUES (${input.shopId}::uuid,${input.supplierId}::uuid,${input.purchaseId ?? null}::uuid,${reason},${input.actorId}::uuid)
+        RETURNING id`,
+    );
+    if (!header) throw new Error('Supplier return insert returned no row');
+    const line = await this.first<{ id: string }>(
+      tx,
+      Prisma.sql`INSERT INTO supplier_return_lines(shop_id,return_id,purchase_id,purchase_line_id,
+          product_id,requested_quantity,claim_cost_minor,reason,sale_return_line_id)
+        VALUES (${input.shopId}::uuid,${header.id}::uuid,${input.purchaseId ?? null}::uuid,
+          ${purchaseLineId}::uuid,${input.productId}::uuid,${input.quantity},${input.originalCostMinor},
+          ${reason},${input.saleReturnLineId}::uuid) RETURNING id`,
+    );
+    if (!line) throw new Error('Supplier return line insert returned no row');
+    await this.stockLedger.post(tx, {
+      shopId: input.shopId,
+      productId: input.productId,
+      actorId: input.actorId,
+      kind: 'quarantine',
+      quantity: input.quantity,
+      reference: `supplier-return-quarantine:${line.id}`,
+      reason,
+    });
+    return this.getReturn(input.shopId, header.id, tx);
+  }
 
   private rows<T>(db: Queryable, query: Prisma.Sql) {
     return db.$queryRaw<T[]>(query);
@@ -966,7 +1109,8 @@ export class SupplierService {
       db,
       Prisma.sql`SELECT l.id,l.product_id AS "productId",p.name AS "productName",l.purchase_line_id AS "purchaseLineId",
           l.requested_quantity AS "requestedQuantity",l.handed_over_quantity AS "handedOverQuantity",l.released_quantity AS "releasedQuantity",
-        l.claim_cost_minor AS "claimCostMinor",l.reason,
+          l.claim_cost_minor AS "claimCostMinor",l.reason,
+          l.sale_return_line_id AS "saleReturnLineId",
           COALESCE((SELECT SUM(s.quantity) FROM supplier_return_settlements s WHERE s.shop_id=l.shop_id AND s.line_id=l.id AND s.kind='replacement'),0)::bigint AS "replacementApprovedQuantity",
           COALESCE((SELECT SUM(s.quantity) FROM supplier_return_settlements s WHERE s.shop_id=l.shop_id AND s.line_id=l.id AND s.kind='rejected'),0)::bigint AS "rejectedQuantity"
         FROM supplier_return_lines l JOIN products p ON p.id=l.product_id AND p.shop_id=l.shop_id

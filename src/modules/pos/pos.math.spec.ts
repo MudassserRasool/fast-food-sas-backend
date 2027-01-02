@@ -44,6 +44,14 @@ describe('POS money math', () => {
       returnShare(100, 3, 2, 1),
     ];
     expect(portions.reduce((sum, value) => sum + value, 0)).toBe(100);
+    expect(() => returnShare(100, 3, 2, 2)).toThrow();
+  });
+
+  it('rejects invalid discount allocation and caps a full percent discount exactly', () => {
+    expect(discountMinor(123, { kind: 'percent', value: 100 })).toBe(123);
+    expect(() => discountMinor(123, { kind: 'percent', value: 101 })).toThrow();
+    expect(() => allocateMinor(2, [1])).toThrow();
+    expect(() => allocateMinor(-1, [1])).toThrow();
   });
 });
 
@@ -64,5 +72,12 @@ it('clears debt before funding replacement and never refunds the same paisa twic
     exchangeCreditMinor: 100,
     creditAdvanceMinor: 0,
     cashRefundMinor: 200,
+  });
+  expect(splitReturn(1000, 0, 0, true)).toEqual({
+    debtAppliedMinor: 0,
+    paidPartMinor: 1000,
+    exchangeCreditMinor: 0,
+    creditAdvanceMinor: 1000,
+    cashRefundMinor: 0,
   });
 });

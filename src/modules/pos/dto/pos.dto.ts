@@ -1,4 +1,4 @@
-import { PickType } from '@nestjs/swagger';
+import { ApiPropertyOptional, PickType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -70,6 +70,11 @@ export class CreatePosSaleDto {
   @Type(() => PosLineDto)
   lines!: PosLineDto[];
 
+  @ApiPropertyOptional({ enum: ['delivery', 'takeaway'] })
+  @IsOptional()
+  @IsIn(['delivery', 'takeaway'])
+  fulfillmentMode?: 'delivery' | 'takeaway';
+
   @IsOptional()
   @IsUUID()
   customerId?: string;
@@ -130,6 +135,18 @@ export class PosReturnLineDto {
   restock!: boolean;
 
   @IsOptional()
+  @IsIn(['resellable', 'supplier_claim', 'wastage'])
+  disposition?: 'resellable' | 'supplier_claim' | 'wastage';
+
+  @IsOptional()
+  @IsUUID()
+  supplierId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  purchaseId?: string;
+
+  @IsOptional()
   @IsString()
   @MaxLength(500)
   reason?: string;
@@ -167,6 +184,28 @@ export class CollectPosSaleDto {
 
   @IsIn(['cash', 'online', 'qr'])
   method!: 'cash' | 'online' | 'qr';
+}
+
+export class SettleRunningBillDto {
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => PosTenderDto)
+  tenders!: PosTenderDto[];
+}
+
+export class CancelRunningBillDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(500)
+  reason!: string;
+
+  @IsIn(['unused', 'wasted'])
+  disposition!: 'unused' | 'wasted';
+
+  @IsOptional()
+  @IsIn(['cash', 'online', 'qr'])
+  refundMethod?: 'cash' | 'online' | 'qr';
 }
 
 export class CheckoutHeldDto extends PickType(CreatePosSaleDto, [

@@ -14,6 +14,7 @@ import { KhataService } from '../khata/khata.service';
 import type { CreateCreditSaleInput } from '../khata/dto/khata.dto';
 import { RegisterService } from '../register/register.service';
 import { KitchenService } from '../kitchen/kitchen.service';
+import { SupplierService } from '../suppliers/supplier.service';
 import { ShopFeatureService } from '../shop-feature/shop-feature.service';
 import {
   CreatePosSaleDto,
@@ -23,6 +24,7 @@ import {
   UpdatePosSettingsDto,
 } from './dto/pos.dto';
 import { PosRepository } from './pos.repository';
+import { allocatePickupToken } from '../order/pickup-token';
 import {
   allocateMinor,
   discountMinor,
@@ -70,6 +72,7 @@ type ReturnItem = {
   saleLineId: string;
   quantity: number;
   restock: boolean;
+  disposition: 'resellable' | 'supplier_claim' | 'wastage';
   reason?: string;
   netMinor: number;
   costMinor: number | null;
@@ -140,6 +143,7 @@ export class PosService {
     private readonly khata: KhataService,
     private readonly register: RegisterService,
     private readonly kitchen: KitchenService,
+    private readonly suppliers: SupplierService,
     private readonly features: ShopFeatureService,
   ) {}
 
@@ -256,6 +260,47 @@ export class PosService {
     return result;
   }
 
+  async transitionPickupStatus(
+    shopId: string,
+    actorId: string,
+    saleId: string,
+    pickupStatus: 'ready' | 'collected',
+  ) {
+    await this.repository.transaction(async (tx) => {
+      const sale = await this.repository.sale(tx, shopId, saleId, true);
+      if (!sale) throw new NotFoundException('Sale not found');
+      if (sale.fulfillment_mode !== 'takeaway' || !sale.pickup_token)
+        throw new ConflictException('This sale has no pickup token');
+      if (sale.pickup_status === pickupStatus) return;
+      const prepared = sale.status === 'running' || sale.status === 'completed';
+      const allowed =
+        prepared &&
+        ((sale.pickup_status === 'waiting' && pickupStatus === 'ready') ||
+          (sale.pickup_status === 'ready' && pickupStatus === 'collected'));
+      if (!allowed)
+        throw new ConflictException(
+          'Pickup status transition is not allowed for this sale',
+        );
+      await tx.$executeRaw`
+        UPDATE sales SET pickup_status=${pickupStatus},updated_at=now()
+        WHERE shop_id=${shopId}::uuid AND id=${saleId}::uuid
+          AND fulfillment_mode='takeaway' AND pickup_token IS NOT NULL`;
+      await this.writeAudit(
+        tx,
+        shopId,
+        actorId,
+        'pickup_status_changed',
+        saleId,
+        {
+          previousPickupStatus: sale.pickup_status,
+          pickupStatus,
+        },
+        'pos_sale',
+      );
+    });
+    return this.getSale(shopId, saleId);
+  }
+
   async createHeldBill(
     shopId: string,
     actorId: string,
@@ -263,15 +308,16 @@ export class PosService {
     input: CreatePosSaleDto,
   ) {
     const saleId = await this.repository.transaction(async (tx) => {
+      const canonicalInput = await this.canonicalPosInput(tx, shopId, input);
       const existing = await this.claimIdempotency(
         tx,
         shopId,
         key,
         'hold',
-        input,
+        canonicalInput,
       );
       if (existing) return existing;
-      if (input.tenders?.length)
+      if (canonicalInput.tenders?.length)
         throw new BadRequestException(
           'Add payment when the held bill is checked out',
         );
@@ -279,7 +325,7 @@ export class PosService {
         tx,
         shopId,
         actorId,
-        input,
+        canonicalInput,
         true,
       );
       await this.postStock(
@@ -350,27 +396,39 @@ export class PosService {
     });
   }
 
-  async checkoutImmediate(
+  async listRunningBills(shopId: string, page = 1, limit = 50) {
+    const safePage = Number.isInteger(page) && page > 0 ? page : 1;
+    const safeLimit = Number.isInteger(limit)
+      ? Math.min(Math.max(limit, 1), 100)
+      : 50;
+    return this.repository.listRunning(shopId, safePage, safeLimit);
+  }
+
+  async createRunningBill(
     shopId: string,
     actorId: string,
     key: string,
     input: CreatePosSaleDto,
-    allowCredit = true,
   ) {
+    if (input.khataCustomerId || input.creditApprovalId)
+      throw new BadRequestException(
+        'Running bills cannot use Khata customer credit or credit approvals',
+      );
     const saleId = await this.repository.transaction(async (tx) => {
+      const canonicalInput = await this.canonicalPosInput(tx, shopId, input);
       const existing = await this.claimIdempotency(
         tx,
         shopId,
         key,
-        'checkout',
-        input,
+        'running-create',
+        canonicalInput,
       );
       if (existing) return existing;
       const record = await this.createSaleRecord(
         tx,
         shopId,
         actorId,
-        input,
+        canonicalInput,
         false,
       );
       await this.finishSale(
@@ -382,7 +440,298 @@ export class PosService {
         undefined,
         false,
         0,
-        allowCredit,
+        {
+          allowCredit: false,
+          runningStart: true,
+        },
+      );
+      const [started] = await tx.$queryRaw<
+        Array<{ paid_minor: bigint; outstanding_minor: bigint }>
+      >`
+        SELECT paid_minor,outstanding_minor FROM sales
+        WHERE shop_id=${shopId}::uuid AND id=${record.saleId}::uuid`;
+      await this.writeAudit(
+        tx,
+        shopId,
+        actorId,
+        'running_bill_started',
+        record.saleId,
+        {
+          totalMinor: record.totalMinor,
+          depositMinor: safeMinor(started.paid_minor),
+          runningBalanceMinor: safeMinor(started.outstanding_minor),
+        },
+      );
+      await this.finishIdempotency(tx, shopId, key, record.saleId);
+      return record.saleId;
+    });
+    return this.getSale(shopId, saleId);
+  }
+
+  async settleRunningBill(
+    shopId: string,
+    actorId: string,
+    saleId: string,
+    key: string,
+    input: Pick<CreatePosSaleDto, 'tenders'>,
+  ) {
+    const savedId = await this.repository.transaction(async (tx) => {
+      const existing = await this.claimIdempotency(
+        tx,
+        shopId,
+        key,
+        'running-settlement',
+        { saleId, input },
+      );
+      if (existing) return existing;
+      const sale = await this.repository.sale(tx, shopId, saleId, true);
+      if (!sale || sale.status !== 'running')
+        throw new NotFoundException('Running bill not found');
+      const priorPaidMinor = safeMinor(sale.paid_minor);
+      const tenderTotal = (input.tenders ?? []).reduce(
+        (sum, tender) => sum + tender.amountMinor,
+        0,
+      );
+      const dueMinor = safeMinor(sale.total_minor) - priorPaidMinor;
+      if (!Number.isSafeInteger(tenderTotal) || tenderTotal > dueMinor)
+        throw new BadRequestException(
+          'Settlement cannot exceed the running bill balance',
+        );
+      if (tenderTotal === 0 && dueMinor > 0)
+        throw new BadRequestException(
+          'Add a payment before settling the running bill',
+        );
+      if (tenderTotal === dueMinor) {
+        await this.finishSale(
+          tx,
+          shopId,
+          actorId,
+          saleId,
+          input,
+          undefined,
+          false,
+          0,
+          {
+            allowCredit: false,
+            priorPaidMinor,
+            stockAlreadyPosted: true,
+            enqueueKitchen: false,
+          },
+        );
+      } else {
+        await this.recordRunningTenders(
+          tx,
+          shopId,
+          actorId,
+          saleId,
+          input.tenders ?? [],
+        );
+        await tx.$executeRaw`
+          UPDATE sales SET paid_minor=${priorPaidMinor + tenderTotal},
+            outstanding_minor=${dueMinor - tenderTotal},updated_at=now()
+          WHERE shop_id=${shopId}::uuid AND id=${saleId}::uuid AND status='running'`;
+        await this.writeAudit(
+          tx,
+          shopId,
+          actorId,
+          'running_bill_partial_settlement',
+          saleId,
+          {
+            paidMinor: priorPaidMinor + tenderTotal,
+            outstandingMinor: dueMinor - tenderTotal,
+            settlementMinor: tenderTotal,
+          },
+        );
+      }
+      await this.finishIdempotency(tx, shopId, key, saleId);
+      return saleId;
+    });
+    return this.getSale(shopId, savedId);
+  }
+
+  async cancelRunningBill(
+    shopId: string,
+    actorId: string,
+    saleId: string,
+    key: string,
+    input: {
+      reason: string;
+      disposition: 'unused' | 'wasted';
+      refundMethod?: 'cash' | 'online' | 'qr';
+    },
+  ) {
+    const reason = input.reason.trim();
+    if (!reason || reason.length > 500)
+      throw new BadRequestException('A cancellation reason is required');
+    const result = await this.repository.transaction(async (tx) => {
+      const existing = await this.claimIdempotency(
+        tx,
+        shopId,
+        key,
+        'running-cancel',
+        {
+          saleId,
+          input,
+        },
+      );
+      if (existing) {
+        const [prior] = await tx.$queryRaw<Array<{ refunded_minor: bigint }>>`
+          SELECT refunded_minor FROM pos_running_bill_cancellations
+          WHERE shop_id=${shopId}::uuid AND sale_id=${saleId}::uuid`;
+        return {
+          id: existing,
+          status: 'cancelled',
+          refundedMinor: safeMinor(prior?.refunded_minor ?? 0n),
+        };
+      }
+      const sale = await this.repository.sale(tx, shopId, saleId, true);
+      if (!sale || sale.status !== 'running')
+        throw new NotFoundException('Running bill not found');
+      const paidMinor = safeMinor(sale.paid_minor);
+      if (paidMinor > 0 && !input.refundMethod)
+        throw new BadRequestException('Choose a refund method for the deposit');
+      const movements = await tx.$queryRaw<
+        Array<{
+          id: string;
+          product_id: string;
+          quantity_delta: bigint;
+          value_delta_minor: bigint;
+        }>
+      >`
+        SELECT id,product_id,quantity_delta,value_delta_minor FROM stock_movements
+        WHERE shop_id=${shopId}::uuid AND kind='sale' AND reference=${`pos:${saleId}:sale`}
+        ORDER BY product_id,id`;
+      const originalCostMinor = movements.reduce(
+        (sum, movement) =>
+          sum +
+          safeMinor(
+            movement.value_delta_minor < 0n
+              ? -movement.value_delta_minor
+              : movement.value_delta_minor,
+          ),
+        0,
+      );
+      if (input.disposition === 'unused')
+        for (const movement of movements)
+          if (movement.quantity_delta < 0n)
+            await this.stock.post(tx, {
+              shopId,
+              productId: movement.product_id,
+              actorId,
+              kind: 'customer_return',
+              quantity: safeMinor(-movement.quantity_delta),
+              totalMinor: safeMinor(
+                movement.value_delta_minor < 0n
+                  ? -movement.value_delta_minor
+                  : movement.value_delta_minor,
+              ),
+              reference: `pos:${saleId}:running-cancel:${movement.id}`,
+              reason,
+            });
+      const lines = await this.loadSaleLines(tx, shopId, saleId);
+      if (lines.length && (await this.features.kitchenEnabled(shopId, tx)))
+        await this.kitchen.cancelSourceItems(
+          shopId,
+          'pos',
+          saleId,
+          lines.map((line) => line.id),
+          reason,
+          actorId,
+          tx,
+        );
+      if (paidMinor > 0) {
+        const refund = await this.insertTender(
+          tx,
+          shopId,
+          saleId,
+          'refund',
+          input.refundMethod!,
+          paidMinor,
+          `${saleId}:running-cancel-refund`,
+          actorId,
+          reason,
+        );
+        if (input.refundMethod === 'cash') {
+          const shiftId = await this.openShift(tx, shopId, actorId);
+          await this.register.recordCashRefund(
+            { manager: tx },
+            {
+              shopId,
+              shiftId,
+              actorId,
+              amountMinor: paidMinor,
+              sourceReference: `pos-running-cancel:${refund.id}`,
+              reason,
+            },
+          );
+        }
+      }
+      await tx.$executeRaw`
+        INSERT INTO pos_running_bill_cancellations
+          (shop_id,sale_id,actor_id,disposition,reason,refund_method,refunded_minor,wasted_cost_minor)
+        VALUES (${shopId}::uuid,${saleId}::uuid,${actorId}::uuid,${input.disposition},${reason},
+          ${paidMinor > 0 ? input.refundMethod! : null},${paidMinor},${input.disposition === 'wasted' ? originalCostMinor : 0})`;
+      await tx.$executeRaw`
+        UPDATE sales SET status='cancelled',paid_minor=0,outstanding_minor=0,
+          held_until=NULL,reservation_active=false,
+          pickup_status=CASE WHEN pickup_token IS NULL THEN NULL ELSE 'cancelled' END,
+          updated_at=now()
+        WHERE shop_id=${shopId}::uuid AND id=${saleId}::uuid AND status='running'`;
+      await this.writeAudit(
+        tx,
+        shopId,
+        actorId,
+        'running_bill_cancelled',
+        saleId,
+        {
+          reason,
+          disposition: input.disposition,
+          refundedMinor: paidMinor,
+          refundMethod: input.refundMethod ?? null,
+          wastedCostMinor:
+            input.disposition === 'wasted' ? originalCostMinor : 0,
+        },
+      );
+      await this.finishIdempotency(tx, shopId, key, saleId);
+      return { id: saleId, status: 'cancelled', refundedMinor: paidMinor };
+    });
+    return result;
+  }
+
+  async checkoutImmediate(
+    shopId: string,
+    actorId: string,
+    key: string,
+    input: CreatePosSaleDto,
+    allowCredit = true,
+  ) {
+    const saleId = await this.repository.transaction(async (tx) => {
+      const canonicalInput = await this.canonicalPosInput(tx, shopId, input);
+      const existing = await this.claimIdempotency(
+        tx,
+        shopId,
+        key,
+        'checkout',
+        canonicalInput,
+      );
+      if (existing) return existing;
+      const record = await this.createSaleRecord(
+        tx,
+        shopId,
+        actorId,
+        canonicalInput,
+        false,
+      );
+      await this.finishSale(
+        tx,
+        shopId,
+        actorId,
+        record.saleId,
+        input,
+        undefined,
+        false,
+        0,
+        { allowCredit },
       );
       await this.finishIdempotency(tx, shopId, key, record.saleId);
       return record.saleId;
@@ -429,7 +778,7 @@ export class PosService {
         lines,
         sale.reservation_active,
         0,
-        allowCredit,
+        { allowCredit },
       );
       await this.finishIdempotency(tx, shopId, key, saleId);
       return saleId;
@@ -538,6 +887,7 @@ export class PosService {
         replacement.lines,
         false,
         returned.exchangeCreditMinor,
+        {},
       );
       await this.finishIdempotency(tx, shopId, key, replacement.saleId);
       return {
@@ -797,6 +1147,16 @@ export class PosService {
         throw new BadRequestException(
           'Only individually tracked finished goods can be restocked',
         );
+      const disposition =
+        request.disposition ?? (request.restock ? 'resellable' : 'wastage');
+      if (disposition === 'supplier_claim' && !request.supplierId)
+        throw new BadRequestException(
+          'Choose a supplier for the supplier claim',
+        );
+      if (disposition === 'resellable' && !request.restock)
+        throw new BadRequestException(
+          'Resellable disposition must restock inventory',
+        );
       const netMinor = returnShare(
         line.totalMinor,
         line.quantity,
@@ -815,7 +1175,8 @@ export class PosService {
       return {
         saleLineId: line.id,
         quantity: request.quantity,
-        restock: request.restock,
+        restock: request.restock || disposition === 'supplier_claim',
+        disposition,
         reason: request.reason?.trim(),
         netMinor,
         costMinor,
@@ -868,11 +1229,11 @@ export class PosService {
       VALUES (${returnId}::uuid,${shopId}::uuid,${saleId}::uuid,${sequence[0].next_number},
         ${totalMinor},${debtAppliedMinor},${cashRefundMinor},${input.reason.trim()},${actorId}::uuid)`;
     for (const item of returnItems) {
-      await tx.$executeRaw`
+      const returnLine = await tx.$queryRaw<Array<{ id: string }>>`
         INSERT INTO sale_return_lines (shop_id,sale_id,return_id,sale_line_id,quantity,
-          net_amount_minor,cost_amount_minor,restock,reason)
+          net_amount_minor,cost_amount_minor,restock,reason,disposition)
         VALUES (${shopId}::uuid,${saleId}::uuid,${returnId}::uuid,${item.saleLineId}::uuid,
-          ${item.quantity},${item.netMinor},${item.costMinor},${item.restock},${item.reason ?? null})`;
+          ${item.quantity},${item.netMinor},${item.costMinor},${item.restock},${item.reason ?? null},${item.disposition}) RETURNING id`;
       await tx.$executeRaw`
         UPDATE sale_lines SET returned_quantity=returned_quantity+${item.quantity}
         WHERE shop_id=${shopId}::uuid AND id=${item.saleLineId}::uuid`;
@@ -885,6 +1246,26 @@ export class PosService {
           quantity: item.quantity,
           totalMinor: item.costMinor ?? 0,
           reference: `pos:return:${returnId}`,
+        });
+      }
+      if (item.disposition === 'supplier_claim') {
+        const request = input.lines.find(
+          (line) => line.saleLineId === item.saleLineId,
+        );
+        if (!request?.supplierId)
+          throw new BadRequestException(
+            'Choose a supplier for the supplier claim',
+          );
+        await this.suppliers.intakePosReturn(tx, {
+          shopId,
+          actorId,
+          saleReturnLineId: returnLine[0].id,
+          productId: item.saleLine.productId,
+          quantity: item.quantity,
+          originalCostMinor: item.costMinor ?? 0,
+          supplierId: request.supplierId,
+          purchaseId: request.purchaseId,
+          reason: item.reason ?? input.reason,
         });
       }
     }
@@ -1110,6 +1491,8 @@ export class PosService {
     held: boolean,
     originSaleId?: string,
   ) {
+    const canonicalInput = await this.canonicalPosInput(tx, shopId, input);
+    const fulfillmentMode = canonicalInput.fulfillmentMode ?? null;
     const lines = await this.buildSaleLines(tx, shopId, input.lines);
     const subtotal = lines.reduce((sum, line) => sum + line.grossMinor, 0);
     if (!Number.isSafeInteger(subtotal))
@@ -1164,9 +1547,9 @@ export class PosService {
     const saleId = randomUUID();
     const saleNumber = await this.nextSaleNumber(tx, shopId);
     await tx.$executeRaw`
-      INSERT INTO sales (id,shop_id,sale_number,channel,customer_id,khata_customer_id,customer_name,customer_phone,
+      INSERT INTO sales (id,shop_id,sale_number,channel,fulfillment_mode,customer_id,khata_customer_id,customer_name,customer_phone,
         origin_sale_id,status,subtotal_minor,discount_minor,total_minor,approval_reason,held_until,reservation_active,opened_by)
-      VALUES (${saleId}::uuid,${shopId}::uuid,${saleNumber},'pos',${input.customerId ?? null}::uuid,${input.khataCustomerId ?? null}::uuid,
+      VALUES (${saleId}::uuid,${shopId}::uuid,${saleNumber},'pos',${fulfillmentMode},${input.customerId ?? null}::uuid,${input.khataCustomerId ?? null}::uuid,
         ${customer?.name ?? null},${customer?.phone_e164 ?? null},${originSaleId ?? null}::uuid,
         ${held ? 'held' : 'completed'},${subtotal},${discount},${total},
         ${input.belowCostApprovalReason?.trim() || null},
@@ -1185,6 +1568,26 @@ export class PosService {
       line.id = inserted[0].id;
     }
     return { saleId, lines, totalMinor: total };
+  }
+
+  private async canonicalPosInput(
+    tx: SqlClient,
+    shopId: string,
+    input: CreatePosSaleDto,
+  ): Promise<CreatePosSaleDto> {
+    const [shop] = await tx.$queryRaw<Array<{ model_key: string | null }>>`
+      SELECT m.key AS model_key FROM shops s
+      LEFT JOIN shop_models m ON m.id=s.business_model_id WHERE s.id=${shopId}::uuid`;
+    const fastFood = shop?.model_key === 'fast_food';
+    if (!fastFood && input.fulfillmentMode === 'takeaway')
+      throw new BadRequestException(
+        'Pickup fulfillment is only available for Fast Food shops',
+      );
+    if (fastFood && input.fulfillmentMode === 'delivery')
+      throw new BadRequestException(
+        'Fast Food counter sales use takeaway pickup',
+      );
+    return { ...input, fulfillmentMode: fastFood ? 'takeaway' : undefined };
   }
 
   private async buildSaleLines(
@@ -1287,7 +1690,13 @@ export class PosService {
     savedLines?: SaleLine[],
     reservationActive = false,
     exchangeCreditMinor = 0,
-    allowCredit = true,
+    options: {
+      allowCredit?: boolean;
+      priorPaidMinor?: number;
+      stockAlreadyPosted?: boolean;
+      enqueueKitchen?: boolean;
+      runningStart?: boolean;
+    } = {},
   ) {
     const sale = await this.repository.sale(tx, shopId, saleId, true);
     if (!sale) throw new NotFoundException('Sale not found');
@@ -1302,30 +1711,35 @@ export class PosService {
         'release',
         sale.reservation_generation,
       );
-    const inventoryCost = await this.postStock(
-      tx,
-      shopId,
-      actorId,
-      saleId,
-      lines,
-      'sale',
-      0,
-      input.shortageReason,
-    );
+    const inventoryCost = options.stockAlreadyPosted
+      ? { lineCosts: lines.map((line) => line.costMinor) }
+      : await this.postStock(
+          tx,
+          shopId,
+          actorId,
+          saleId,
+          lines,
+          'sale',
+          0,
+          input.shortageReason,
+        );
     const total = safeMinor(sale.total_minor, 'Sale total');
     const tenderTotal = (input.tenders ?? []).reduce(
       (sum, tender) => sum + tender.amountMinor,
       0,
     );
+    const priorPaidMinor = options.priorPaidMinor ?? 0;
     if (
       !Number.isSafeInteger(tenderTotal) ||
-      tenderTotal + exchangeCreditMinor > total
+      priorPaidMinor + tenderTotal + exchangeCreditMinor > total
     )
       throw new BadRequestException(
         'Tenders and exchange credit cannot exceed the sale total',
       );
-    const creditAmount = total - tenderTotal - exchangeCreditMinor;
-    if (creditAmount > 0 && !allowCredit)
+    const creditAmount = options.runningStart
+      ? 0
+      : total - priorPaidMinor - tenderTotal - exchangeCreditMinor;
+    if (creditAmount > 0 && options.allowCredit === false)
       throw new ForbiddenException(
         'Customer credit requires Khata management permission',
       );
@@ -1334,6 +1748,17 @@ export class PosService {
         'Save a customer profile before placing a balance on Khata',
       );
     const lineCosts = inventoryCost.lineCosts;
+    const allocatedPickup =
+      sale.fulfillment_mode === 'takeaway' && !sale.pickup_token
+        ? await allocatePickupToken(tx, shopId)
+        : null;
+    const pickupToken = allocatedPickup?.token ?? sale.pickup_token;
+    const pickupBusinessDate =
+      allocatedPickup?.businessDate ??
+      sale.pickup_business_date?.toISOString().slice(0, 10) ??
+      null;
+    const pickupNumber = allocatedPickup?.number ?? sale.pickup_number;
+    const pickupStatus = pickupToken ? (sale.pickup_status ?? 'waiting') : null;
     const belowCost = lines.some(
       (line, index) =>
         lineCosts[index] !== null && lineCosts[index] > line.totalMinor,
@@ -1371,7 +1796,23 @@ export class PosService {
       await tx.$executeRaw`
         UPDATE sale_lines SET cost_minor=${lineCosts[index]} WHERE shop_id=${shopId}::uuid AND id=${line.id}::uuid`;
     }
-    if (await this.features.kitchenEnabled(shopId, tx))
+    if (
+      options.enqueueKitchen !== false &&
+      (await this.features.kitchenEnabled(shopId, tx))
+    ) {
+      const requirement = await this.kitchen.paymentRequirement(
+        shopId,
+        'pos',
+        total,
+        tx,
+      );
+      if (tenderTotal < requirement.requiredAdvanceMinor)
+        throw new ConflictException({
+          code: 'KITCHEN_PAYMENT_REQUIRED',
+          message:
+            'Collect the required advance before sending this sale to kitchen',
+          requiredAdvanceMinor: requirement.requiredAdvanceMinor,
+        });
       await this.kitchen.enqueueItems(
         {
           shopId,
@@ -1388,8 +1829,11 @@ export class PosService {
         },
         tx,
       );
+    }
     let advanceApplied = 0;
-    let outstanding = creditAmount;
+    let outstanding = options.runningStart
+      ? total - priorPaidMinor - tenderTotal
+      : creditAmount;
     let accountId: string | null = null;
     if (creditAmount > 0) {
       if (!(await this.features.isEnabled(shopId, 'customerKhata')))
@@ -1470,39 +1914,26 @@ export class PosService {
         `${saleId}:exchange`,
         actorId,
       );
-    for (const tender of input.tenders ?? []) {
-      const inserted = await this.insertTender(
-        tx,
-        shopId,
-        saleId,
-        'payment',
-        tender.method,
-        tender.amountMinor,
-        randomUUID(),
-        actorId,
-      );
-      if (tender.method === 'cash') {
-        const shiftId = await this.openShift(tx, shopId, actorId);
-        await this.register.recordSaleCash(
-          { manager: tx },
-          {
-            shopId,
-            shiftId,
-            actorId,
-            amountMinor: tender.amountMinor,
-            sourceReference: `pos-sale:${saleId}:tender:${inserted.id}`,
-          },
-        );
-      }
-    }
-    const paid = tenderTotal + exchangeCreditMinor + advanceApplied;
+    await this.recordRunningTenders(
+      tx,
+      shopId,
+      actorId,
+      saleId,
+      input.tenders ?? [],
+    );
+    const paid =
+      priorPaidMinor + tenderTotal + exchangeCreditMinor + advanceApplied;
     const totalCost = lineCosts.every((cost) => cost !== null)
       ? lineCosts.reduce((sum, cost) => sum + (cost ?? 0), 0)
       : null;
     await tx.$executeRaw`
-      UPDATE sales SET status='completed',held_until=NULL,reservation_active=false,
+      UPDATE sales SET status=${options.runningStart ? 'running' : 'completed'},held_until=NULL,reservation_active=false,
         paid_minor=${paid},outstanding_minor=${outstanding},cost_minor=${totalCost},
-        approval_reason=${approvalReason},completed_by=${actorId}::uuid,updated_at=now()
+        pickup_token=${pickupToken},pickup_business_date=${pickupBusinessDate}::date,
+        pickup_number=${pickupNumber},pickup_status=${pickupStatus},
+        approval_reason=${approvalReason},completed_by=${options.runningStart ? null : actorId}::uuid,
+        settled_at=CASE WHEN ${options.runningStart} THEN NULL ELSE COALESCE(settled_at,now()) END,
+        updated_at=now()
       WHERE shop_id=${shopId}::uuid AND id=${saleId}::uuid`;
     if (safeMinor(sale.discount_minor) > 0)
       await this.writeAudit(tx, shopId, actorId, 'discount_applied', saleId, {
@@ -1793,6 +2224,40 @@ export class PosService {
     return rows[0];
   }
 
+  private async recordRunningTenders(
+    tx: SqlClient,
+    shopId: string,
+    actorId: string,
+    saleId: string,
+    tenders: NonNullable<CreatePosSaleDto['tenders']>,
+  ) {
+    for (const tender of tenders) {
+      const inserted = await this.insertTender(
+        tx,
+        shopId,
+        saleId,
+        'payment',
+        tender.method,
+        tender.amountMinor,
+        randomUUID(),
+        actorId,
+      );
+      if (tender.method === 'cash') {
+        const shiftId = await this.openShift(tx, shopId, actorId);
+        await this.register.recordSaleCash(
+          { manager: tx },
+          {
+            shopId,
+            shiftId,
+            actorId,
+            amountMinor: tender.amountMinor,
+            sourceReference: `pos-sale:${saleId}:tender:${inserted.id}`,
+          },
+        );
+      }
+    }
+  }
+
   private async openShift(tx: SqlClient, shopId: string, actorId: string) {
     const rows = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT s.id FROM cashier_shifts s JOIN cash_registers r
@@ -1813,10 +2278,11 @@ export class PosService {
     action: string,
     entityId: string,
     after: unknown,
+    entityType = 'pos_sale',
   ) {
     await tx.$executeRaw`
       INSERT INTO audit_logs (shop_id,actor_type,actor_id,action,entity_type,entity_id,after)
-      VALUES (${shopId}::uuid,'user',${actorId}::uuid,${action},'pos_sale',${entityId}::uuid,${JSON.stringify(after)}::jsonb)`;
+      VALUES (${shopId}::uuid,'user',${actorId}::uuid,${action},${entityType},${entityId}::uuid,${JSON.stringify(after)}::jsonb)`;
   }
 
   private allocateCollection(

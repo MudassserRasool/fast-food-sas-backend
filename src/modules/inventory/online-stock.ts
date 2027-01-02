@@ -9,6 +9,7 @@ import { StockLedger } from './stock-ledger';
 
 type Tx = Prisma.TransactionClient;
 type Line = {
+  sourceLineId: string;
   product: { id: string; price_minor: number };
   quantity: number;
   lineTotalMinor: number;
@@ -25,12 +26,15 @@ type Config = {
   available: number | null;
 };
 type Part = {
+  sourceLineId: string;
   productId: string;
   itemId: string;
   quantity: number;
   costMinor: number | null;
 };
-export type WastePart = Pick<Part, 'productId' | 'itemId' | 'quantity'>;
+export type WastePart = Pick<Part, 'productId' | 'itemId' | 'quantity'> & {
+  sourceLineId?: string;
+};
 type Hold = {
   state: 'held' | 'consumed' | 'completed' | 'released';
   deduct_at: 'acceptance' | 'completion';
@@ -46,12 +50,13 @@ export class OnlineStock {
     return tx.$queryRaw<
       {
         productId: string;
+        sourceLineId: string;
         unit: string;
         costMode: string;
         costMinor: number | null;
         differenceMinor: number;
       }[]
-    >`SELECT product_id AS "productId",unit,cost_mode AS "costMode",cost_minor::float8 AS "costMinor",amount_difference_minor AS "differenceMinor" FROM online_stock_lines WHERE shop_id=${shopId}::uuid AND order_id=${orderId}::uuid`;
+    >`SELECT product_id AS "productId",source_line_id AS "sourceLineId",unit,cost_mode AS "costMode",cost_minor::float8 AS "costMinor",amount_difference_minor AS "differenceMinor" FROM online_stock_lines WHERE shop_id=${shopId}::uuid AND order_id=${orderId}::uuid ORDER BY source_line_id`;
   }
   async paymentChanged(
     tx: Tx,
@@ -61,7 +66,7 @@ export class OnlineStock {
   ) {
     await tx.$executeRaw`UPDATE online_stock h SET expires_at=CASE WHEN ${confirmed} THEN NULL ELSE now()+make_interval(mins=>reserve_minutes) END,review_alerted_at=NULL
       FROM orders o WHERE h.shop_id=${shopId}::uuid AND h.order_id=${orderId}::uuid AND o.shop_id=h.shop_id AND o.id=h.order_id AND o.status='pending' AND h.state='held'
-      AND EXISTS (SELECT 1 FROM online_stock_parts p WHERE p.shop_id=h.shop_id AND p.order_id=h.order_id)`;
+      `;
   }
   async config(shopId: string, ids: string[], tx: Tx = this.db) {
     if (!ids.length) return new Map<string, Config>();
@@ -86,17 +91,14 @@ export class OnlineStock {
     config: Map<string, Config>,
   ) {
     if (!config.size) return;
+    if (lines.some((line) => !line.sourceLineId))
+      throw new ConflictException('Order stock source line is missing');
     const [policy] = await tx.$queryRaw<{ point: string; minutes: number }[]>`
      SELECT coalesce(s.deduct_at,m.deduct_at,'completion') point,coalesce(s.reserve_minutes,m.reserve_minutes,30) minutes
      FROM shops s LEFT JOIN shop_models m ON m.id=s.business_model_id WHERE s.id=${shopId}::uuid`;
-    const hasTracked = lines.some((l) =>
-      ['automatic', 'recipe'].includes(
-        config.get(l.product.id)?.costMode ?? '',
-      ),
-    );
     await tx.$executeRaw`INSERT INTO online_stock(shop_id,order_id,deduct_at,reserve_minutes,expires_at,state)
      VALUES(${shopId}::uuid,${orderId}::uuid,${policy.point},${policy.minutes},
-       CASE WHEN ${hasTracked} THEN now()+make_interval(mins=>${policy.minutes}::int) END,'held')`;
+       now()+make_interval(mins=>${policy.minutes}::int),'held')`;
     const demand: Part[] = [];
     for (const line of lines) {
       const productId = line.product.id,
@@ -111,11 +113,12 @@ export class OnlineStock {
       const difference =
         line.lineTotalMinor -
         linePriceMinor(line.quantity, line.product.price_minor, size);
-      await tx.$executeRaw`INSERT INTO online_stock_lines(shop_id,order_id,product_id,unit,cost_mode,cost_minor,amount_difference_minor)
-       VALUES(${shopId}::uuid,${orderId}::uuid,${productId}::uuid,${unit},${mode},${manual},${difference})`;
+      await tx.$executeRaw`INSERT INTO online_stock_lines(shop_id,order_id,source_line_id,product_id,unit,cost_mode,cost_minor,amount_difference_minor)
+       VALUES(${shopId}::uuid,${orderId}::uuid,${line.sourceLineId}::uuid,${productId}::uuid,${unit},${mode},${manual},${difference})`;
       if (mode === 'automatic')
         demand.push({
           productId,
+          sourceLineId: line.sourceLineId,
           itemId: productId,
           quantity: line.quantity,
           costMinor: null,
@@ -130,6 +133,7 @@ export class OnlineStock {
         for (const part of parts)
           demand.push({
             productId,
+            sourceLineId: line.sourceLineId,
             itemId: part.itemId,
             quantity: part.quantity * line.quantity,
             costMinor: null,
@@ -139,7 +143,8 @@ export class OnlineStock {
     demand.sort(
       (a, b) =>
         a.itemId.localeCompare(b.itemId) ||
-        a.productId.localeCompare(b.productId),
+        a.productId.localeCompare(b.productId) ||
+        a.sourceLineId.localeCompare(b.sourceLineId),
     );
     for (const part of demand) {
       await this.ledger.post(tx, {
@@ -148,18 +153,18 @@ export class OnlineStock {
         actorId: null,
         kind: 'reserve',
         quantity: part.quantity,
-        reference: orderId + '/' + part.productId,
+        reference: orderId + '/' + part.sourceLineId,
       });
-      await tx.$executeRaw`INSERT INTO online_stock_parts(shop_id,order_id,product_id,ingredient_id,quantity)
-        VALUES(${shopId}::uuid,${orderId}::uuid,${part.productId}::uuid,${part.itemId}::uuid,${part.quantity})`;
+      await tx.$executeRaw`INSERT INTO online_stock_parts(shop_id,order_id,source_line_id,product_id,ingredient_id,quantity)
+        VALUES(${shopId}::uuid,${orderId}::uuid,${part.sourceLineId}::uuid,${part.productId}::uuid,${part.itemId}::uuid,${part.quantity})`;
     }
   }
   parts(shopId: string, orderId: string, tx: Tx = this.db) {
     return tx.$queryRaw<(Part & { name: string; unit: string })[]>`
-     SELECT d.product_id AS "productId",d.ingredient_id AS "itemId",d.quantity::float8 AS quantity,d.cost_minor::float8 AS "costMinor",p.name,i.unit
+     SELECT d.product_id AS "productId",d.source_line_id AS "sourceLineId",d.ingredient_id AS "itemId",d.quantity::float8 AS quantity,d.cost_minor::float8 AS "costMinor",p.name,i.unit
      FROM online_stock_parts d JOIN products p ON p.id=d.ingredient_id AND p.shop_id=d.shop_id
      JOIN inventory_items i ON i.product_id=d.ingredient_id AND i.shop_id=d.shop_id
-     WHERE d.shop_id=${shopId}::uuid AND d.order_id=${orderId}::uuid ORDER BY d.ingredient_id,d.product_id`;
+     WHERE d.shop_id=${shopId}::uuid AND d.order_id=${orderId}::uuid ORDER BY d.ingredient_id,d.product_id,d.source_line_id`;
   }
   async transition(
     tx: Tx,
@@ -183,15 +188,30 @@ export class OnlineStock {
       !reject &&
       (finish || hold.deduct_at === 'acceptance');
     const parts = await this.parts(shopId, orderId, tx);
+    const allocations: WastePart[] = waste.map((input) => {
+      const matches = parts.filter(
+        (part) =>
+          part.productId === input.productId &&
+          part.itemId === input.itemId &&
+          (!input.sourceLineId || part.sourceLineId === input.sourceLineId),
+      );
+      if (matches.length !== 1)
+        throw new BadRequestException(
+          matches.length
+            ? 'Source line ID is required for an ambiguous wastage allocation'
+            : 'Unknown order ingredient allocation',
+        );
+      return { ...input, sourceLineId: matches[0].sourceLineId };
+    });
     const losses = new Map(
-      waste.map((w) => [w.productId + '/' + w.itemId, w.quantity]),
+      allocations.map((w) => [w.sourceLineId + '/' + w.itemId, w.quantity]),
     );
     if (losses.size !== waste.length || (waste.length && !reject))
       throw new BadRequestException('Invalid wastage allocation');
     const costs = new Map<string, number>();
     for (const part of parts) {
       const { productId, itemId, quantity } = part;
-      const key = productId + '/' + itemId;
+      const key = part.sourceLineId + '/' + itemId;
       const lost = losses.get(key) ?? 0;
       losses.delete(key);
       if (!Number.isSafeInteger(lost) || lost < 0 || lost > quantity)
@@ -200,7 +220,7 @@ export class OnlineStock {
         shopId,
         productId: itemId,
         actorId,
-        reference: orderId + '/' + productId,
+        reference: orderId + '/' + part.sourceLineId,
       };
       if (hold.state === 'held' && (reject || consume))
         await this.ledger.post(tx, { ...base, kind: 'release', quantity });
@@ -210,9 +230,12 @@ export class OnlineStock {
           kind: 'sale',
           quantity,
         });
-        costs.set(productId, (costs.get(productId) ?? 0) + costMinor);
+        costs.set(
+          part.sourceLineId,
+          (costs.get(part.sourceLineId) ?? 0) + costMinor,
+        );
         await tx.$executeRaw`UPDATE online_stock_parts SET cost_minor=${costMinor} WHERE shop_id=${shopId}::uuid AND order_id=${orderId}::uuid
-        AND product_id=${productId}::uuid AND ingredient_id=${itemId}::uuid`;
+        AND source_line_id=${part.sourceLineId}::uuid AND ingredient_id=${itemId}::uuid`;
       }
       if (reject) {
         if (hold.state === 'consumed') {
@@ -231,13 +254,13 @@ export class OnlineStock {
             reason: reason || 'Rejected order',
           });
           await tx.$executeRaw`UPDATE online_stock_parts SET wasted_quantity=${lost} WHERE shop_id=${shopId}::uuid AND order_id=${orderId}::uuid
-           AND product_id=${productId}::uuid AND ingredient_id=${itemId}::uuid`;
+           AND source_line_id=${part.sourceLineId}::uuid AND ingredient_id=${itemId}::uuid`;
         }
       }
     }
     if (losses.size) throw new BadRequestException('Unknown order ingredient');
-    for (const [id, cost] of costs)
-      await tx.$executeRaw`UPDATE online_stock_lines SET cost_minor=${cost} WHERE shop_id=${shopId}::uuid AND order_id=${orderId}::uuid AND product_id=${id}::uuid`;
+    for (const [sourceLineId, cost] of costs)
+      await tx.$executeRaw`UPDATE online_stock_lines SET cost_minor=${cost} WHERE shop_id=${shopId}::uuid AND order_id=${orderId}::uuid AND source_line_id=${sourceLineId}::uuid`;
     const state = reject
       ? 'released'
       : finish

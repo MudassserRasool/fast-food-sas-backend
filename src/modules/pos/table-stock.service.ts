@@ -6,10 +6,11 @@ import {
 import { createHash } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
-import { recipeDemand } from '../inventory/inventory-math';
+import { consume, recipeDemand } from '../inventory/inventory-math';
 import { StockLedger } from '../inventory/stock-ledger';
 
 type TableStockItemInput = {
+  sourceLineId: string;
   productId: string;
   quantity: number;
   name?: string;
@@ -17,6 +18,7 @@ type TableStockItemInput = {
 };
 
 type TableStockItemSnapshot = {
+  sourceLineId: string;
   productId: string;
   quantity: number;
   name: string;
@@ -40,6 +42,329 @@ type ProductRow = {
 export class TableStockService {
   constructor(private readonly stock: StockLedger) {}
 
+  async reserveTableItemsInTransaction(input: {
+    tx: Prisma.TransactionClient;
+    shopId: string;
+    sessionId: string;
+    actorId: string;
+    roundKey: string;
+    items: TableStockItemInput[];
+  }): Promise<TableStockItemSnapshot[]> {
+    const { tx, shopId, sessionId, actorId, roundKey, items } = input;
+    if (!roundKey.trim() || roundKey.length > 120)
+      throw new BadRequestException('A valid table round key is required');
+    if (!items.length) return [];
+    if (new Set(items.map((item) => item.sourceLineId)).size !== items.length)
+      throw new BadRequestException(
+        'Table round contains duplicate source lines',
+      );
+    for (const item of items) {
+      if (!Number.isFinite(item.quantity) || item.quantity <= 0)
+        throw new BadRequestException('Table quantities must be positive');
+    }
+    const ids = items.map((item) => item.productId);
+    const products = await tx.$queryRaw<ProductRow[]>`
+      SELECT p.id,p.name,coalesce(i.pos_price_minor,p.price_minor) AS price_minor,
+        i.unit,i.cost_mode,i.manual_cost_minor,
+        coalesce((SELECT jsonb_agg(jsonb_build_object('itemId',r.ingredient_id,'quantity',r.quantity)
+          ORDER BY r.ingredient_id) FROM inventory_recipes r
+          WHERE r.shop_id=p.shop_id AND r.product_id=p.id),'[]'::jsonb) AS ingredients
+      FROM products p LEFT JOIN inventory_items i ON i.shop_id=p.shop_id AND i.product_id=p.id
+      WHERE p.shop_id=${shopId}::uuid AND p.id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
+        AND p.deleted_at IS NULL AND p.is_active=true`;
+    const byId = new Map(products.map((product) => [product.id, product]));
+    if (byId.size !== new Set(items.map((item) => item.productId)).size)
+      throw new BadRequestException(
+        'One or more table products are unavailable',
+      );
+    const contributors = new Map<
+      string,
+      Array<{ sourceLineId: string; sourceProductId: string; quantity: number }>
+    >();
+    for (const item of items) {
+      const product = byId.get(item.productId)!;
+      if (product.cost_mode === 'automatic') {
+        const rows = contributors.get(product.id) ?? [];
+        rows.push({
+          sourceLineId: item.sourceLineId,
+          sourceProductId: product.id,
+          quantity: this.toStockUnits(item.quantity, product.unit),
+        });
+        contributors.set(product.id, rows);
+      }
+      if (product.cost_mode === 'recipe') {
+        if (product.unit !== 'piece' || !product.ingredients.length)
+          throw new ConflictException(
+            'Recipe products require tracked piece ingredients',
+          );
+        for (const part of product.ingredients) {
+          const rows = contributors.get(part.itemId) ?? [];
+          rows.push({
+            sourceLineId: item.sourceLineId,
+            sourceProductId: product.id,
+            quantity: part.quantity * this.toStockUnits(item.quantity, 'piece'),
+          });
+          contributors.set(part.itemId, rows);
+        }
+      }
+    }
+    const itemCosts = new Map<string, number>();
+    for (const [componentId, rows] of [...contributors.entries()].sort(
+      ([a], [b]) => a.localeCompare(b),
+    )) {
+      const quantity = rows.reduce((sum, row) => sum + row.quantity, 0);
+      const [item] = await tx.$queryRaw<
+        Array<{
+          paused_indefinitely: boolean;
+          paused_until: Date | null;
+          on_hand: bigint;
+          value_minor: bigint;
+        }>
+      >`
+        SELECT paused_indefinitely,paused_until,on_hand,value_minor FROM inventory_items
+        WHERE shop_id=${shopId}::uuid AND product_id=${componentId}::uuid FOR UPDATE`;
+      if (!item)
+        throw new ConflictException(
+          'A table item or recipe ingredient is not tracked',
+        );
+      if (
+        item.paused_indefinitely ||
+        (item.paused_until && item.paused_until > new Date())
+      )
+        throw new ConflictException(
+          'A stock item in this table round is temporarily paused',
+        );
+      const posted = await this.stock.post(tx, {
+        shopId,
+        actorId,
+        productId: componentId,
+        kind: 'reserve',
+        quantity,
+        reference: this.movementReference(sessionId, roundKey, componentId),
+      });
+      const reservedCost = consume(
+        {
+          quantity: Number(item.on_hand),
+          valueMinor: Number(item.value_minor),
+        },
+        quantity,
+      ).costMinor;
+      let allocated = 0;
+      for (const [index, row] of rows.entries()) {
+        const costMinor =
+          index === rows.length - 1
+            ? reservedCost - allocated
+            : Math.floor((reservedCost * row.quantity) / quantity);
+        allocated += costMinor;
+        itemCosts.set(
+          row.sourceLineId,
+          (itemCosts.get(row.sourceLineId) ?? 0) + costMinor,
+        );
+        await tx.$executeRaw`
+          INSERT INTO table_stock_components(shop_id,session_id,round_key,source_product_id,source_line_id,component_product_id,
+            quantity,cost_minor,movement_id,state)
+          VALUES(${shopId}::uuid,${sessionId}::uuid,${roundKey},${row.sourceProductId}::uuid,${row.sourceLineId}::uuid,
+            ${componentId}::uuid,${row.quantity},${costMinor},${posted.id}::uuid,'reserved')`;
+      }
+    }
+    return items.map((item) => {
+      const product = byId.get(item.productId)!;
+      const unit = (product.unit ?? 'piece') as TableStockItemSnapshot['unit'];
+      const costMode = (product.cost_mode ??
+        'unspecified') as TableStockItemSnapshot['costMode'];
+      return {
+        sourceLineId: item.sourceLineId,
+        productId: item.productId,
+        quantity: item.quantity,
+        name: item.name ?? product.name,
+        unitPriceMinor: item.unitPriceMinor ?? Number(product.price_minor),
+        unit,
+        costMode,
+        costMinor:
+          costMode === 'manual' && product.manual_cost_minor !== null
+            ? Math.floor(
+                (Number(product.manual_cost_minor) *
+                  this.toStockUnits(item.quantity, unit)) /
+                  (unit === 'piece' ? 1 : 1000),
+              )
+            : costMode === 'automatic' || costMode === 'recipe'
+              ? (itemCosts.get(product.id) ?? 0)
+              : null,
+      };
+    });
+  }
+
+  async consumeReservedTableItemsInTransaction(input: {
+    tx: Prisma.TransactionClient;
+    shopId: string;
+    sessionId: string;
+    actorId: string;
+    roundKey: string;
+  }): Promise<void> {
+    const { tx, shopId, sessionId, actorId, roundKey } = input;
+    const rows = await tx.$queryRaw<
+      Array<{
+        id: string;
+        source_product_id: string;
+        source_line_id: string;
+        component_product_id: string;
+        quantity: bigint;
+      }>
+    >`
+      SELECT id,source_product_id,source_line_id,component_product_id,quantity FROM table_stock_components
+      WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid AND round_key=${roundKey}
+        AND state='reserved' ORDER BY component_product_id,source_product_id FOR UPDATE`;
+    if (!rows.length) return;
+    const byComponent = new Map<string, typeof rows>();
+    for (const row of rows)
+      byComponent.set(row.component_product_id, [
+        ...(byComponent.get(row.component_product_id) ?? []),
+        row,
+      ]);
+    for (const [componentId, parts] of [...byComponent.entries()].sort(
+      ([a], [b]) => a.localeCompare(b),
+    )) {
+      const quantity = parts.reduce(
+        (sum, part) => sum + Number(part.quantity),
+        0,
+      );
+      const reference = this.movementReference(
+        input.sessionId,
+        roundKey,
+        componentId,
+      );
+      await this.stock.post(tx, {
+        shopId,
+        actorId,
+        productId: componentId,
+        kind: 'release',
+        quantity,
+        reference,
+      });
+      const sold = await this.stock.post(tx, {
+        shopId,
+        actorId,
+        productId: componentId,
+        kind: 'sale',
+        quantity,
+        reference,
+      });
+      let allocated = 0;
+      for (const [index, part] of parts.entries()) {
+        const costMinor =
+          index === parts.length - 1
+            ? sold.costMinor - allocated
+            : Math.floor((sold.costMinor * Number(part.quantity)) / quantity);
+        allocated += costMinor;
+        await tx.$executeRaw`UPDATE table_stock_components SET state='consumed',cost_minor=${costMinor},movement_id=${sold.id}::uuid,updated_at=now()
+          WHERE shop_id=${shopId}::uuid AND id=${part.id}::uuid AND state='reserved'`;
+      }
+    }
+    await tx.$executeRaw`UPDATE table_bill_items b SET cost_minor_snapshot=(
+      SELECT SUM(c.cost_minor) FROM table_stock_components c
+      WHERE c.shop_id=b.shop_id AND c.session_id=b.session_id AND c.round_key=b.round_key
+        AND (c.source_line_id=b.id OR (c.source_line_id IS NULL AND c.source_product_id=b.product_id))
+        AND c.state='consumed')
+      WHERE b.shop_id=${shopId}::uuid AND b.session_id=${sessionId}::uuid AND b.round_key=${roundKey}
+        AND b.cost_mode_snapshot IN ('automatic','recipe')`;
+  }
+
+  async releaseUnusedTableItemsInTransaction(input: {
+    tx: Prisma.TransactionClient;
+    shopId: string;
+    sessionId: string;
+    actorId: string;
+    roundKey: string;
+    sourceLineId: string;
+    reason: string;
+  }): Promise<void> {
+    const { tx, shopId, sessionId, actorId, roundKey, sourceLineId } = input;
+    const reason = input.reason.trim();
+    if (!reason || reason.length > 500)
+      throw new BadRequestException('A cancellation reason is required');
+    const rows = await tx.$queryRaw<
+      Array<{ id: string; component_product_id: string; quantity: bigint }>
+    >`
+      SELECT id,component_product_id,quantity FROM table_stock_components
+      WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid AND round_key=${roundKey}
+        AND (source_line_id=${sourceLineId}::uuid OR (source_line_id IS NULL AND source_product_id=(
+          SELECT product_id FROM table_bill_items WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid AND id=${sourceLineId}::uuid
+        ))) AND state='reserved' FOR UPDATE`;
+    for (const row of rows) {
+      const released = await this.stock.post(tx, {
+        shopId,
+        actorId,
+        productId: row.component_product_id,
+        kind: 'release',
+        quantity: Number(row.quantity),
+        reference: this.cancellationReference(
+          sessionId,
+          roundKey,
+          sourceLineId,
+          row.component_product_id,
+        ),
+        reason,
+      });
+      await tx.$executeRaw`UPDATE table_stock_components SET state='restored',reversal_movement_id=${released.id}::uuid,updated_at=now()
+        WHERE shop_id=${shopId}::uuid AND id=${row.id}::uuid AND state='reserved'`;
+    }
+  }
+
+  async wasteReservedTableItemsInTransaction(input: {
+    tx: Prisma.TransactionClient;
+    shopId: string;
+    sessionId: string;
+    actorId: string;
+    roundKey: string;
+    sourceLineId: string;
+    reason: string;
+  }): Promise<void> {
+    const { tx, shopId, sessionId, actorId, roundKey, sourceLineId } = input;
+    const reason = input.reason.trim();
+    if (!reason || reason.length > 500)
+      throw new BadRequestException('A cancellation reason is required');
+    const rows = await tx.$queryRaw<
+      Array<{ id: string; component_product_id: string; quantity: bigint }>
+    >`
+      SELECT id,component_product_id,quantity FROM table_stock_components
+      WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid AND round_key=${roundKey}
+        AND (source_line_id=${sourceLineId}::uuid OR (source_line_id IS NULL AND source_product_id=(
+          SELECT product_id FROM table_bill_items WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid AND id=${sourceLineId}::uuid
+        ))) AND state='reserved'
+      ORDER BY component_product_id FOR UPDATE`;
+    for (const row of rows) {
+      const quantity = Number(row.quantity);
+      const reference = this.cancellationReference(
+        sessionId,
+        roundKey,
+        sourceLineId,
+        row.component_product_id,
+      );
+      await this.stock.post(tx, {
+        shopId,
+        actorId,
+        productId: row.component_product_id,
+        kind: 'release',
+        quantity,
+        reference,
+        reason,
+      });
+      const wasted = await this.stock.post(tx, {
+        shopId,
+        actorId,
+        productId: row.component_product_id,
+        kind: 'waste',
+        quantity,
+        reference,
+        reason,
+      });
+      await tx.$executeRaw`
+        UPDATE table_stock_components SET state='wasted',cost_minor=${wasted.costMinor},
+          reversal_movement_id=${wasted.id}::uuid,updated_at=now()
+        WHERE shop_id=${shopId}::uuid AND id=${row.id}::uuid AND state='reserved'`;
+    }
+  }
+
   /**
    * Called inside the transaction that writes the table round. Stock and cost
    * component snapshots therefore roll back with the bill item and kitchen ticket.
@@ -56,8 +381,10 @@ export class TableStockService {
     if (!roundKey.trim() || roundKey.length > 120)
       throw new BadRequestException('A valid table round key is required');
     if (!items.length) return [];
-    if (new Set(items.map((item) => item.productId)).size !== items.length)
-      throw new BadRequestException('Table round contains duplicate products');
+    if (new Set(items.map((item) => item.sourceLineId)).size !== items.length)
+      throw new BadRequestException(
+        'Table round contains duplicate source lines',
+      );
     for (const item of items) {
       if (!Number.isFinite(item.quantity) || item.quantity <= 0)
         throw new BadRequestException('Table quantities must be positive');
@@ -74,14 +401,14 @@ export class TableStockService {
       WHERE p.shop_id=${shopId}::uuid AND p.id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
         AND p.deleted_at IS NULL AND p.is_active=true`;
     const byId = new Map(products.map((product) => [product.id, product]));
-    if (byId.size !== items.length)
+    if (byId.size !== new Set(items.map((item) => item.productId)).size)
       throw new BadRequestException(
         'One or more table products are unavailable',
       );
 
     const contributors = new Map<
       string,
-      Array<{ sourceProductId: string; quantity: number }>
+      Array<{ sourceLineId: string; sourceProductId: string; quantity: number }>
     >();
     const recipeItems = items.filter(
       (item) => byId.get(item.productId)?.cost_mode === 'recipe',
@@ -91,7 +418,11 @@ export class TableStockService {
       if (product.cost_mode === 'automatic') {
         const units = this.toStockUnits(item.quantity, product.unit);
         const rows = contributors.get(product.id) ?? [];
-        rows.push({ sourceProductId: product.id, quantity: units });
+        rows.push({
+          sourceLineId: item.sourceLineId,
+          sourceProductId: product.id,
+          quantity: units,
+        });
         contributors.set(product.id, rows);
       }
       if (product.cost_mode === 'recipe' && product.unit !== 'piece')
@@ -108,6 +439,7 @@ export class TableStockService {
       for (const ingredient of byId.get(item.productId)!.ingredients) {
         const rows = contributors.get(ingredient.itemId) ?? [];
         rows.push({
+          sourceLineId: item.sourceLineId,
           sourceProductId: item.productId,
           quantity: ingredient.quantity * servings,
         });
@@ -162,13 +494,13 @@ export class TableStockService {
             : Math.floor((posted.costMinor * row.quantity) / quantity);
         allocated += costMinor;
         itemCosts.set(
-          row.sourceProductId,
-          (itemCosts.get(row.sourceProductId) ?? 0) + costMinor,
+          row.sourceLineId,
+          (itemCosts.get(row.sourceLineId) ?? 0) + costMinor,
         );
         await tx.$executeRaw`
-          INSERT INTO table_stock_components(shop_id,session_id,round_key,source_product_id,component_product_id,
+          INSERT INTO table_stock_components(shop_id,session_id,round_key,source_product_id,source_line_id,component_product_id,
             quantity,cost_minor,movement_id)
-          VALUES(${shopId}::uuid,${sessionId}::uuid,${roundKey},${row.sourceProductId}::uuid,
+          VALUES(${shopId}::uuid,${sessionId}::uuid,${roundKey},${row.sourceProductId}::uuid,${row.sourceLineId}::uuid,
             ${componentId}::uuid,${row.quantity},${costMinor},${posted.id}::uuid)`;
       }
     }
@@ -180,7 +512,7 @@ export class TableStockService {
         'unspecified') as TableStockItemSnapshot['costMode'];
       let costMinor: number | null = null;
       if (costMode === 'automatic' || costMode === 'recipe')
-        costMinor = itemCosts.get(product.id) ?? 0;
+        costMinor = itemCosts.get(item.sourceLineId) ?? 0;
       if (costMode === 'manual' && product.manual_cost_minor !== null) {
         const unitSize = unit === 'piece' ? 1 : 1000;
         const units = this.toStockUnits(item.quantity, unit);
@@ -190,6 +522,7 @@ export class TableStockService {
         );
       }
       return {
+        sourceLineId: item.sourceLineId,
         productId: item.productId,
         quantity: item.quantity,
         name: item.name ?? product.name,
@@ -271,13 +604,17 @@ export class TableStockService {
       }>
     >`
       SELECT b.id,b.product_id,b.name,b.inventory_unit AS unit,b.cost_mode_snapshot AS cost_mode,
-        b.quantity::text,b.unit_price_minor,b.line_total_minor,b.cost_minor_snapshot AS cost_minor,
+        b.quantity::text,b.unit_price_minor,
+        round(b.line_total_minor*(b.quantity-b.cancelled_quantity)/b.quantity)::int AS line_total_minor,
+        b.cost_minor_snapshot AS cost_minor,
         b.cancelled_quantity::text,
         coalesce((SELECT jsonb_agg(jsonb_build_object('itemId',c.component_product_id,
           'quantity',greatest(1,(c.quantity / greatest(1,round((b.quantity-b.cancelled_quantity)*
             CASE WHEN b.inventory_unit='piece' THEN 1 ELSE 1000 END)))::int)) ORDER BY c.component_product_id)
           FROM table_stock_components c WHERE c.shop_id=b.shop_id AND c.session_id=b.session_id
-            AND c.round_key=b.round_key AND c.source_product_id=b.product_id AND c.state='consumed'),'[]'::jsonb) AS recipe
+            AND c.round_key=b.round_key
+            AND (c.source_line_id=b.id OR (c.source_line_id IS NULL AND c.source_product_id=b.product_id))
+            AND c.state='consumed'),'[]'::jsonb) AS recipe
       FROM table_bill_items b WHERE b.shop_id=${shopId}::uuid AND b.session_id=${sessionId}::uuid
         AND b.quantity>b.cancelled_quantity ORDER BY b.created_at,b.id FOR UPDATE`;
     if (!billItems.length)

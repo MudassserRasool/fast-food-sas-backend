@@ -19,6 +19,32 @@ import { CustomerService } from './customer.service';
 import { CustomerAuthGuard } from '../../common/guards/customer-auth.guard';
 import type { CustomerIdentity } from './customer.service';
 
+class CartComboAddOnDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  optionId!: string;
+
+  @ApiProperty()
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  quantity!: number;
+}
+
+class CartComboSelectionDto {
+  @ApiProperty({ required: false, format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  sizeId?: string;
+
+  @ApiProperty({ type: [CartComboAddOnDto] })
+  @IsArray()
+  @ArrayMaxSize(30)
+  @ValidateNested({ each: true })
+  @Type(() => CartComboAddOnDto)
+  addOns!: CartComboAddOnDto[];
+}
+
 class CartItemDto {
   @ApiProperty()
   @IsUUID()
@@ -78,6 +104,12 @@ class CartItemDto {
   @IsOptional()
   @IsBoolean()
   unavailable?: boolean;
+
+  @ApiProperty({ required: false, type: () => CartComboSelectionDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CartComboSelectionDto)
+  combo?: CartComboSelectionDto;
 }
 
 class SaveCartDto {

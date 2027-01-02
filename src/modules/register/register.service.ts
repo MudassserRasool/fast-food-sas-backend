@@ -221,7 +221,10 @@ export class RegisterService {
 
   async recordWaiterCashCollected(
     context: TransactionContext,
-    input: RegisterCashInput & { waiterId: string },
+    input: RegisterCashInput & {
+      waiterId: string;
+      collectorIsWaiter?: boolean;
+    },
   ) {
     if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0)
       throw new BadRequestException(
@@ -238,12 +241,20 @@ export class RegisterService {
     `;
     if (!waiter[0])
       throw new NotFoundException('Waiter was not found in this shop');
-    await this.openShiftForCashier(
-      db,
-      input.shopId,
-      input.shiftId,
-      input.actorId,
-    );
+    if (input.collectorIsWaiter) {
+      if (input.actorId !== input.waiterId)
+        throw new ForbiddenException(
+          'Only the assigned waiter can record waiter-held cash',
+        );
+      await this.openShiftForCashier(db, input.shopId, input.shiftId);
+    } else {
+      await this.openShiftForCashier(
+        db,
+        input.shopId,
+        input.shiftId,
+        input.actorId,
+      );
+    }
     await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${input.shopId}:${input.waiterId}`},0))::text`;
     await db.$executeRaw`
       INSERT INTO waiter_cash_movements (shop_id,waiter_id,amount_minor,kind,source_reference,actor_id)
@@ -344,6 +355,270 @@ export class RegisterService {
         throw new ConflictException('A register with this name already exists');
       throw error;
     }
+  }
+
+  async recordTableDepositInTransaction(input: {
+    tx: Prisma.TransactionClient;
+    shopId: string;
+    sessionId: string;
+    actorId: string;
+    amountMinor: number;
+    shiftId: string;
+    idempotencyKey: string;
+    waiterId?: string;
+  }): Promise<{ registerEntryId: string | null; waiterMovementId?: string }> {
+    const key = input.idempotencyKey.trim();
+    if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0)
+      throw new BadRequestException(
+        'Table deposit must be positive whole paisa',
+      );
+    if (!key || key.length > 100)
+      throw new BadRequestException(
+        'A table deposit idempotency key is required',
+      );
+    const sessions = await input.tx.$queryRaw<
+      Array<{ id: string; waiter_actor_id: string | null }>
+    >`
+      SELECT id,waiter_actor_id FROM table_sessions
+      WHERE shop_id=${input.shopId}::uuid AND id=${input.sessionId}::uuid AND state='open'
+      FOR UPDATE
+    `;
+    if (!sessions[0]) throw new ConflictException('Table session is not open');
+    if (input.waiterId && sessions[0].waiter_actor_id !== input.waiterId)
+      throw new ForbiddenException(
+        'Only the assigned waiter can hold this table deposit',
+      );
+    if (!input.waiterId || input.actorId !== input.waiterId)
+      await this.openShiftForCashier(
+        input.tx,
+        input.shopId,
+        input.shiftId,
+        input.actorId,
+      );
+    const sourceReference = `table-deposit:${input.sessionId}:${key}`;
+    const prior = await input.tx.$queryRaw<
+      Array<{
+        custody: 'register' | 'waiter';
+        id: string;
+        amount_minor: DbAmount;
+        waiter_id: string | null;
+      }>
+    >`
+      SELECT 'register'::text AS custody,id,amount_minor,NULL::uuid AS waiter_id
+      FROM cash_movements WHERE shop_id=${input.shopId}::uuid
+        AND kind='owner_deposit' AND source_reference=${sourceReference}
+      UNION ALL
+      SELECT 'waiter'::text AS custody,id,amount_minor,waiter_id
+      FROM waiter_cash_movements WHERE shop_id=${input.shopId}::uuid
+        AND kind='cash_collected' AND source_reference=${sourceReference}
+    `;
+    if (prior[0]) {
+      const sameCustody = input.waiterId
+        ? prior[0].custody === 'waiter' && prior[0].waiter_id === input.waiterId
+        : prior[0].custody === 'register';
+      if (!sameCustody || Number(prior[0].amount_minor) !== input.amountMinor)
+        throw new ConflictException(
+          'This table deposit key has different details',
+        );
+      return prior[0].custody === 'register'
+        ? { registerEntryId: prior[0].id }
+        : { registerEntryId: null, waiterMovementId: prior[0].id };
+    }
+    if (input.waiterId) {
+      await this.recordWaiterCashCollected(
+        { manager: input.tx },
+        {
+          shopId: input.shopId,
+          shiftId: input.shiftId,
+          actorId: input.actorId,
+          waiterId: input.waiterId,
+          amountMinor: input.amountMinor,
+          sourceReference,
+          reason: 'Pre-sale table deposit held by waiter',
+          collectorIsWaiter: input.actorId === input.waiterId,
+        },
+      );
+      const rows = await input.tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM waiter_cash_movements
+        WHERE shop_id=${input.shopId}::uuid AND kind='cash_collected'
+          AND source_reference=${sourceReference}
+      `;
+      if (!rows[0])
+        throw new Error('Table deposit waiter movement was not recorded');
+      return { registerEntryId: null, waiterMovementId: rows[0].id };
+    }
+    await this.recordCashReceived(
+      { manager: input.tx },
+      {
+        shopId: input.shopId,
+        shiftId: input.shiftId,
+        actorId: input.actorId,
+        amountMinor: input.amountMinor,
+        sourceReference,
+        kind: 'owner_deposit',
+        reason: `Pre-sale table deposit ${input.sessionId}`,
+      },
+    );
+    const rows = await input.tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM cash_movements
+      WHERE shop_id=${input.shopId}::uuid AND kind='owner_deposit'
+        AND source_reference=${sourceReference}
+    `;
+    if (!rows[0])
+      throw new Error('Table deposit register movement was not recorded');
+    return { registerEntryId: rows[0].id };
+  }
+
+  async recordTableDepositRefundInTransaction(input: {
+    tx: Prisma.TransactionClient;
+    shopId: string;
+    sessionId: string;
+    actorId: string;
+    shiftId: string;
+    depositReference: string;
+    amountMinor: number;
+    idempotencyKey: string;
+  }): Promise<{ registerEntryId: string | null; waiterMovementId?: string }> {
+    const key = input.idempotencyKey.trim();
+    if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0)
+      throw new BadRequestException(
+        'Table deposit refund must be positive whole paisa',
+      );
+    if (!key || key.length > 100)
+      throw new BadRequestException(
+        'A table deposit refund idempotency key is required',
+      );
+    const expectedDepositReference = `table-deposit:${input.sessionId}:`;
+    if (!input.depositReference.startsWith(expectedDepositReference))
+      throw new BadRequestException(
+        'Deposit reference does not belong to this table session',
+      );
+    const sessions = await input.tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM table_sessions
+      WHERE shop_id=${input.shopId}::uuid AND id=${input.sessionId}::uuid
+      FOR UPDATE
+    `;
+    if (!sessions[0])
+      throw new NotFoundException('Table session was not found');
+    await this.openShiftForCashier(
+      input.tx,
+      input.shopId,
+      input.shiftId,
+      input.actorId,
+    );
+    const refundReference = `table-deposit-refund:${input.depositReference}:${key}`;
+    const existingRefund = await input.tx.$queryRaw<
+      Array<{ id: string; amount_minor: DbAmount; shift_id: string }>
+    >`
+      SELECT id,amount_minor,shift_id FROM cash_movements
+      WHERE shop_id=${input.shopId}::uuid AND kind='refund'
+        AND source_reference=${refundReference}
+    `;
+    if (existingRefund[0]) {
+      if (Number(existingRefund[0].amount_minor) !== -input.amountMinor)
+        throw new ConflictException(
+          'This table refund key has different details',
+        );
+      return { registerEntryId: existingRefund[0].id };
+    }
+    const deposits = await input.tx.$queryRaw<
+      Array<{ amount_minor: DbAmount; waiter_id: string | null }>
+    >`
+      SELECT amount_minor,NULL::uuid AS waiter_id FROM cash_movements
+      WHERE shop_id=${input.shopId}::uuid AND kind='owner_deposit'
+        AND source_reference=${input.depositReference}
+      UNION ALL
+      SELECT amount_minor,waiter_id FROM waiter_cash_movements
+      WHERE shop_id=${input.shopId}::uuid AND kind='cash_collected'
+        AND source_reference=${input.depositReference}
+    `;
+    const deposit = deposits[0];
+    if (!deposit) throw new NotFoundException('Table deposit was not found');
+    const refunded = await input.tx.$queryRaw<
+      Array<{ amount_minor: DbAmount }>
+    >`
+      SELECT COALESCE(SUM(-amount_minor),0)::bigint AS amount_minor
+      FROM cash_movements WHERE shop_id=${input.shopId}::uuid AND kind='refund'
+        AND left(source_reference,length(${`table-deposit-refund:${input.depositReference}:`}))=${`table-deposit-refund:${input.depositReference}:`}
+    `;
+    if (
+      Number(refunded[0]?.amount_minor ?? 0) + input.amountMinor >
+      Number(deposit.amount_minor)
+    )
+      throw new BadRequestException(
+        'Table deposit refund exceeds the unrefunded amount',
+      );
+
+    if (deposit.waiter_id) {
+      const balance = await input.tx.$queryRaw<
+        Array<{ amount_minor: DbAmount }>
+      >`
+        SELECT COALESCE(SUM(amount_minor),0)::bigint AS amount_minor
+        FROM waiter_cash_movements WHERE shop_id=${input.shopId}::uuid
+          AND waiter_id=${deposit.waiter_id}::uuid
+      `;
+      if (Number(balance[0]?.amount_minor ?? 0) < input.amountMinor)
+        throw new ConflictException(
+          'Waiter-held deposit must be settled before refund',
+        );
+      const waiterReference = `table-deposit-refund-waiter:${input.depositReference}:${key}`;
+      await this.postCash(input.tx, {
+        shopId: input.shopId,
+        shiftId: input.shiftId,
+        actorId: input.actorId,
+        amountMinor: input.amountMinor,
+        sourceReference: `table-deposit-refund-settlement:${input.depositReference}:${key}`,
+        kind: 'waiter_settlement',
+        direction: 'in',
+        reason: 'Waiter-held table deposit returned to cashier for refund',
+      });
+      await input.tx.$executeRaw`
+        INSERT INTO waiter_cash_movements (shop_id,waiter_id,amount_minor,kind,source_reference,shift_id,actor_id)
+        VALUES (${input.shopId}::uuid,${deposit.waiter_id}::uuid,${-BigInt(input.amountMinor)},'cash_settlement',${waiterReference},${input.shiftId}::uuid,${input.actorId}::uuid)
+      `;
+      await this.recordCashRefund(
+        { manager: input.tx },
+        {
+          shopId: input.shopId,
+          shiftId: input.shiftId,
+          actorId: input.actorId,
+          amountMinor: input.amountMinor,
+          sourceReference: refundReference,
+          reason: 'Refund of waiter-held pre-sale table deposit',
+        },
+      );
+      const rows = await input.tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM waiter_cash_movements
+        WHERE shop_id=${input.shopId}::uuid AND kind='cash_settlement'
+          AND source_reference=${waiterReference}
+      `;
+      const refundRows = await input.tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM cash_movements
+        WHERE shop_id=${input.shopId}::uuid AND kind='refund'
+          AND source_reference=${refundReference}
+      `;
+      return {
+        registerEntryId: refundRows[0]?.id ?? null,
+        waiterMovementId: rows[0]?.id,
+      };
+    }
+    await this.recordCashRefund(
+      { manager: input.tx },
+      {
+        shopId: input.shopId,
+        shiftId: input.shiftId,
+        actorId: input.actorId,
+        amountMinor: input.amountMinor,
+        sourceReference: refundReference,
+        reason: 'Refund of pre-sale table deposit',
+      },
+    );
+    const rows = await input.tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM cash_movements
+      WHERE shop_id=${input.shopId}::uuid AND kind='refund'
+        AND source_reference=${refundReference}
+    `;
+    return { registerEntryId: rows[0]?.id ?? null };
   }
 
   async updateRegister(
@@ -1272,7 +1547,7 @@ export class RegisterService {
       `;
       await db.$executeRaw`
         INSERT INTO expense_reviews (shop_id,expense_id,actor_id,decision,note)
-        VALUES (${shopId}::uuid,${expenseId}::uuid,${actorId}::uuid,${status},${input.note.trim()})
+        VALUES (${shopId}::uuid,${expenseId}::uuid,${actorId}::uuid,${input.decision === 'approve' ? 'approved' : input.decision === 'reject' ? 'rejected' : 'resolved'},${input.note.trim()})
       `;
       await this.audit(
         db,
@@ -1641,5 +1916,31 @@ export class RegisterTransactionsService {
     input: RegisterCashInput & { waiterId: string },
   ) {
     return this.registers.recordWaiterCashCollected(context, input);
+  }
+
+  recordTableDepositInTransaction(input: {
+    tx: Prisma.TransactionClient;
+    shopId: string;
+    sessionId: string;
+    actorId: string;
+    amountMinor: number;
+    shiftId: string;
+    idempotencyKey: string;
+    waiterId?: string;
+  }) {
+    return this.registers.recordTableDepositInTransaction(input);
+  }
+
+  recordTableDepositRefundInTransaction(input: {
+    tx: Prisma.TransactionClient;
+    shopId: string;
+    sessionId: string;
+    actorId: string;
+    shiftId: string;
+    depositReference: string;
+    amountMinor: number;
+    idempotencyKey: string;
+  }) {
+    return this.registers.recordTableDepositRefundInTransaction(input);
   }
 }

@@ -1,4 +1,19 @@
 import { PunchReplacements1765800030000 } from './migrations/1765800030000-punch-replacements';
+import { StaffAttendanceAcceptance1765800032000 } from './migrations/1765800032000-staff-attendance-acceptance';
+import { StaffBreakRecovery1765800040000 } from './migrations/1765800040000-staff-break-recovery';
+import { TableCancellationRequests1765800033000 } from './migrations/1765800033000-table-cancellation-requests';
+import { PosReturnSupplierIntake1765800034000 } from './migrations/1765800034000-pos-return-supplier-intake';
+import { PosReturnDisposition1765800035000 } from './migrations/1765800035000-pos-return-disposition';
+import { OrderPayments1765800036000 } from './migrations/1765800036000-order-payments';
+import { TableStockReservations1765800042000 } from './migrations/1765800042000-table-stock-reservations';
+import { PosRunningBillSettlement1765800043000 } from './migrations/1765800043000-pos-running-bill-settlement';
+import { PosRunningBillSettlementBackfill1765800044000 } from './migrations/1765800044000-pos-running-bill-settlement-backfill';
+import { FastFoodPickup1765800045000 } from './migrations/1765800045000-fast-food-pickup';
+import { ProductCombos1765800046000 } from './migrations/1765800046000-product-combos';
+import { StaffDefaultRoles1765800047000 } from './migrations/1765800047000-staff-default-roles';
+import { PosRunningBills1765800041000 } from './migrations/1765800041000-pos-running-bills';
+import { TableDeposits1765800037000 } from './migrations/1765800037000-table-deposits';
+import { TableItemServing1765800039000 } from './migrations/1765800039000-table-item-serving';
 import { TableCancellation1765800029000 } from './migrations/1765800029000-table-cancellation';
 import { PosReturnRetry1765800028000 } from './migrations/1765800028000-pos-return-retry';
 import { PosDiscountLimit1765800027000 } from './migrations/1765800027000-pos-discount-limit';
@@ -110,6 +125,21 @@ export function databaseOptions(env: Record<string, unknown>) {
       PosReturnRetry1765800028000,
       TableCancellation1765800029000,
       PunchReplacements1765800030000,
+      StaffAttendanceAcceptance1765800032000,
+      StaffBreakRecovery1765800040000,
+      TableCancellationRequests1765800033000,
+      PosReturnSupplierIntake1765800034000,
+      PosReturnDisposition1765800035000,
+      OrderPayments1765800036000,
+      TableDeposits1765800037000,
+      TableItemServing1765800039000,
+      PosRunningBills1765800041000,
+      TableStockReservations1765800042000,
+      PosRunningBillSettlement1765800043000,
+      PosRunningBillSettlementBackfill1765800044000,
+      FastFoodPickup1765800045000,
+      ProductCombos1765800046000,
+      StaffDefaultRoles1765800047000,
     ],
     synchronize: false,
     extra: {

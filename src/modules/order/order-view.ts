@@ -8,6 +8,13 @@ export function orderView(order: Record<string, unknown>) {
     customerPhone: order.customer_phone,
     address: order.address,
     notes: order.notes,
+    fulfillmentMode: order.fulfillment_mode ?? 'delivery',
+    pickupToken: order.pickup_token ?? null,
+    pickupBusinessDate:
+      order.pickup_business_date instanceof Date
+        ? order.pickup_business_date.toISOString().slice(0, 10)
+        : (order.pickup_business_date ?? null),
+    pickupStatus: order.pickup_status ?? null,
     paymentMethod: order.payment_method,
     paymentStatus: order.payment_status,
     status: order.status,

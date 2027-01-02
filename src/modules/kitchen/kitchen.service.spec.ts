@@ -70,6 +70,22 @@ describe('KitchenService bill split and payment policy', () => {
     ).toThrow(BadRequestException);
   });
 
+  it('accepts custom shares only when their amounts add up to the exact total', () => {
+    const shares = calculateSplit(
+      {
+        method: 'custom',
+        shares: [
+          { label: 'A', amountMinor: 701 },
+          { label: 'B', amountMinor: 299 },
+        ],
+      },
+      [],
+      1000,
+    );
+    expect(shares.map((share) => share.totalMinor)).toEqual([701, 299]);
+    expect(shares.reduce((sum, share) => sum + share.totalMinor, 0)).toBe(1000);
+  });
+
   it('allocates shared item portions and cents exactly once', () => {
     const shares = calculateSplit(
       {
@@ -101,9 +117,26 @@ describe('KitchenService bill split and payment policy', () => {
     await expect(
       service.paymentRequirement('shop', 'pos', 1003),
     ).resolves.toEqual({
+      orderType: 'pos',
       timing: 'partial_advance',
       advancePercent: 20,
+      totalMinor: 1003,
       requiredAdvanceMinor: 201,
+      configured: true,
+    });
+  });
+
+  it('keeps unconfigured online orders on after-service timing', async () => {
+    queryRaw.mockResolvedValue([]);
+    await expect(
+      service.paymentRequirement('shop', 'online', 1000),
+    ).resolves.toEqual({
+      orderType: 'online',
+      timing: 'after_service',
+      advancePercent: 0,
+      totalMinor: 1000,
+      requiredAdvanceMinor: 0,
+      configured: false,
     });
   });
 });

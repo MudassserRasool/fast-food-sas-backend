@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -17,6 +18,11 @@ import type {
   DiningAreaDto,
   DiningTableDto,
   OpenTableDto,
+  RequestTableItemCancellationDto,
+  ReviewTableItemCancellationDto,
+  RefundTableDepositDto,
+  TableDepositDto,
+  TableAdjustmentDto,
   SharePaymentDto,
   TicketStateDto,
   UpdateKitchenSettingsDto,
@@ -28,6 +34,20 @@ import { TableStockService } from '../pos/table-stock.service';
 export type KitchenSourceType = 'online' | 'pos' | 'table';
 export type KitchenPaymentTiming =
   'before_preparation' | 'after_service' | 'partial_advance';
+
+export interface WaiterMenuItem {
+  id: string;
+  name: string;
+  priceMinor: number;
+  unit: string | null;
+}
+
+export type TableDepositView = {
+  id: string;
+  status: 'pending' | 'confirmed' | 'rejected';
+  method: 'cash' | 'online' | 'qr';
+  amountMinor: number;
+};
 
 export interface KitchenItemSnapshot {
   sourceItemId: string;
@@ -127,15 +147,20 @@ export class KitchenService {
     `);
     const defaults: Record<
       'online' | 'pos',
-      { timing: KitchenPaymentTiming; advancePercent: number }
+      {
+        timing: KitchenPaymentTiming;
+        advancePercent: number;
+        configured: boolean;
+      }
     > = {
-      online: { timing: 'before_preparation', advancePercent: 0 },
-      pos: { timing: 'after_service', advancePercent: 0 },
+      online: { timing: 'after_service', advancePercent: 0, configured: false },
+      pos: { timing: 'after_service', advancePercent: 0, configured: false },
     };
     for (const row of rows) {
       defaults[row.order_type] = {
         timing: row.timing,
         advancePercent: row.advance_percent,
+        configured: true,
       };
     }
     return {
@@ -144,6 +169,301 @@ export class KitchenService {
         { orderType: 'pos', ...defaults.pos },
       ],
     };
+  }
+
+  async recordTableDeposit(
+    shopId: string,
+    sessionId: string,
+    actorId: string,
+    input: TableDepositDto,
+  ): Promise<TableDepositView> {
+    const result = await this.database.$transaction(
+      async (tx) => {
+        await this.assertEditableSession(tx, shopId, sessionId);
+        await this.assertAssignedWaiter(tx, shopId, sessionId, actorId);
+        const prior = await tx.$queryRaw<
+          Array<{
+            id: string;
+            status: 'pending' | 'confirmed' | 'rejected';
+            method: 'cash' | 'online' | 'qr';
+            amount_minor: number;
+          }>
+        >(Prisma.sql`
+          SELECT id,status,method,amount_minor FROM table_deposits
+          WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid
+            AND idempotency_key=${input.idempotencyKey} FOR UPDATE
+        `);
+        if (prior[0]) {
+          if (
+            prior[0].method !== input.method ||
+            Number(prior[0].amount_minor) !== input.amountMinor
+          )
+            throw new ConflictException(
+              'Deposit key was used for another request',
+            );
+          return {
+            id: prior[0].id,
+            status: prior[0].status,
+            method: prior[0].method,
+            amountMinor: Number(prior[0].amount_minor),
+          };
+        }
+        const bill = await this.sessionWithClient(tx, shopId, sessionId);
+        const requirement = await this.paymentRequirement(
+          shopId,
+          'pos',
+          bill.totalMinor,
+          tx,
+        );
+        const balance = await this.tableDepositBalance(tx, shopId, sessionId);
+        const pendingBalance = await this.pendingTableDepositBalance(
+          tx,
+          shopId,
+          sessionId,
+        );
+        const shortfall = Math.max(
+          0,
+          requirement.requiredAdvanceMinor - balance - pendingBalance,
+        );
+        if (!shortfall || input.amountMinor > shortfall)
+          throw new BadRequestException(
+            `Deposit must not exceed the current preparation advance of ${shortfall} minor units`,
+          );
+        if (input.method === 'cash' && !input.shiftId)
+          throw new BadRequestException(
+            'Cash deposits require an open register shift',
+          );
+        if (input.method !== 'cash' && input.shiftId)
+          throw new BadRequestException(
+            'A register shift is only used for cash deposits',
+          );
+        const id = randomUUID();
+        let registerEntryId: string | null = null;
+        let waiterMovementId: string | undefined;
+        if (input.method === 'cash') {
+          const custody = await this.register.recordTableDepositInTransaction({
+            tx,
+            shopId,
+            sessionId,
+            actorId,
+            amountMinor: input.amountMinor,
+            shiftId: input.shiftId!,
+            idempotencyKey: input.idempotencyKey,
+            waiterId:
+              (await this.actorType(tx, shopId, actorId)) === 'staff'
+                ? (bill.waiterUserId ?? undefined)
+                : undefined,
+          });
+          registerEntryId = custody.registerEntryId;
+          waiterMovementId = custody.waiterMovementId;
+        }
+        await tx.$executeRaw(Prisma.sql`
+          INSERT INTO table_deposits(id,shop_id,session_id,idempotency_key,method,amount_minor,status,
+            shift_id,register_entry_id,waiter_movement_id,created_by,confirmed_by,confirmed_at)
+          VALUES(${id}::uuid,${shopId}::uuid,${sessionId}::uuid,${input.idempotencyKey},${input.method},
+            ${input.amountMinor},${input.method === 'cash' ? 'confirmed' : 'pending'},${input.shiftId ?? null}::uuid,
+            ${registerEntryId}::uuid,${waiterMovementId ?? null}::uuid,${actorId}::uuid,
+            ${input.method === 'cash' ? actorId : null}::uuid,${input.method === 'cash' ? new Date() : null})
+        `);
+        await this.audit(
+          tx,
+          shopId,
+          actorId,
+          'table.deposit_created',
+          sessionId,
+          {
+            depositId: id,
+            amountMinor: input.amountMinor,
+            method: input.method,
+            status: input.method === 'cash' ? 'confirmed' : 'pending',
+            registerEntryId,
+            waiterMovementId: waiterMovementId ?? null,
+          },
+        );
+        return {
+          id,
+          status:
+            input.method === 'cash'
+              ? ('confirmed' as const)
+              : ('pending' as const),
+          method: input.method,
+          amountMinor: input.amountMinor,
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+    if (result.status === 'confirmed')
+      await this.queueEligibleTableRounds(shopId, sessionId, actorId);
+    return result;
+  }
+
+  async confirmTableDeposit(
+    shopId: string,
+    sessionId: string,
+    depositId: string,
+    actorId: string,
+    status: 'confirmed' | 'rejected',
+  ) {
+    const result = await this.database.$transaction(async (tx) => {
+      await this.assertEditableSession(tx, shopId, sessionId);
+      const bill = await this.sessionWithClient(tx, shopId, sessionId);
+      const requirement = await this.paymentRequirement(
+        shopId,
+        'pos',
+        bill.totalMinor,
+        tx,
+      );
+      const rows = await tx.$queryRaw<
+        Array<{ status: string; method: string; amount_minor: number }>
+      >(Prisma.sql`
+        SELECT status,method,amount_minor FROM table_deposits
+        WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid AND id=${depositId}::uuid FOR UPDATE
+      `);
+      const deposit = rows[0];
+      if (!deposit) throw new NotFoundException('Table deposit not found');
+      if (deposit.method === 'cash')
+        throw new ConflictException(
+          'Cash deposits are confirmed when recorded',
+        );
+      if (deposit.status !== 'pending')
+        throw new ConflictException('Table deposit is no longer pending');
+      const confirmed = await this.tableDepositBalance(tx, shopId, sessionId);
+      const pending = await this.pendingTableDepositBalance(
+        tx,
+        shopId,
+        sessionId,
+        depositId,
+      );
+      if (
+        Number(deposit.amount_minor) >
+        Math.max(0, requirement.requiredAdvanceMinor - confirmed - pending)
+      )
+        throw new ConflictException(
+          'Another deposit already covered this preparation advance',
+        );
+      await tx.$executeRaw(Prisma.sql`
+        UPDATE table_deposits SET status=${status},confirmed_by=${status === 'confirmed' ? actorId : null}::uuid,
+          confirmed_at=CASE WHEN ${status}='confirmed' THEN now() ELSE NULL END
+        WHERE shop_id=${shopId}::uuid AND id=${depositId}::uuid
+      `);
+      await this.audit(
+        tx,
+        shopId,
+        actorId,
+        `table.deposit_${status}`,
+        sessionId,
+        {
+          depositId,
+          amountMinor: Number(deposit.amount_minor),
+          method: deposit.method,
+        },
+      );
+      return { id: depositId, status };
+    });
+    if (status === 'confirmed')
+      await this.queueEligibleTableRounds(shopId, sessionId, actorId);
+    return result;
+  }
+
+  async refundTableDeposit(
+    shopId: string,
+    sessionId: string,
+    depositId: string,
+    actorId: string,
+    input: RefundTableDepositDto,
+  ) {
+    return this.database.$transaction(async (tx) => {
+      if ((await this.actorType(tx, shopId, actorId)) !== 'user')
+        throw new ForbiddenException(
+          'Only the shop owner can refund a table deposit',
+        );
+      const rows = await tx.$queryRaw<
+        Array<{ idempotency_key: string; amount_minor: number; status: string }>
+      >(Prisma.sql`
+        SELECT idempotency_key,amount_minor,status FROM table_deposits
+        WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid AND id=${depositId}::uuid FOR UPDATE
+      `);
+      const deposit = rows[0];
+      if (!deposit || deposit.status !== 'confirmed')
+        throw new NotFoundException('Confirmed table deposit not found');
+      const previous = await tx.$queryRaw<
+        Array<{ amount_minor: number }>
+      >(Prisma.sql`
+        SELECT amount_minor FROM table_deposit_refunds
+        WHERE shop_id=${shopId}::uuid AND deposit_id=${depositId}::uuid AND idempotency_key=${input.idempotencyKey}
+      `);
+      if (previous[0])
+        return {
+          depositId,
+          refundedMinor: Number(previous[0].amount_minor),
+          alreadyRefunded: true,
+        };
+      const aggregate = await tx.$queryRaw<
+        Array<{ refunded_minor: number }>
+      >(Prisma.sql`
+        SELECT coalesce(sum(amount_minor),0)::int AS refunded_minor FROM table_deposit_refunds
+        WHERE shop_id=${shopId}::uuid AND deposit_id=${depositId}::uuid
+      `);
+      if (
+        input.amountMinor >
+        Number(deposit.amount_minor) - Number(aggregate[0]?.refunded_minor ?? 0)
+      )
+        throw new BadRequestException(
+          'Refund exceeds the remaining deposit balance',
+        );
+      const refundReference = `table-deposit:${sessionId}:${deposit.idempotency_key}`;
+      const custody = await this.register.recordTableDepositRefundInTransaction(
+        {
+          tx,
+          shopId,
+          sessionId,
+          actorId,
+          shiftId: input.shiftId,
+          depositReference: refundReference,
+          amountMinor: input.amountMinor,
+          idempotencyKey: input.idempotencyKey,
+        },
+      );
+      await tx.$executeRaw(Prisma.sql`
+        INSERT INTO table_deposit_refunds(shop_id,session_id,deposit_id,idempotency_key,amount_minor,shift_id,
+          register_entry_id,waiter_movement_id,created_by)
+        VALUES(${shopId}::uuid,${sessionId}::uuid,${depositId}::uuid,${input.idempotencyKey},${input.amountMinor},
+          ${input.shiftId}::uuid,${custody.registerEntryId}::uuid,${custody.waiterMovementId ?? null}::uuid,${actorId}::uuid)
+      `);
+      await this.audit(
+        tx,
+        shopId,
+        actorId,
+        'table.deposit_refunded',
+        sessionId,
+        {
+          depositId,
+          amountMinor: input.amountMinor,
+          registerEntryId: custody.registerEntryId,
+          waiterMovementId: custody.waiterMovementId ?? null,
+        },
+      );
+      return {
+        depositId,
+        refundedMinor: input.amountMinor,
+        alreadyRefunded: false,
+      };
+    });
+  }
+
+  async waiterMenu(shopId: string): Promise<WaiterMenuItem[]> {
+    const rows = await this.database.$queryRaw<WaiterMenuItem[]>(Prisma.sql`
+      SELECT p.id,p.name,p.price_minor AS "priceMinor",i.unit
+      FROM products p
+      LEFT JOIN inventory_items i ON i.shop_id=p.shop_id AND i.product_id=p.id
+      WHERE p.shop_id=${shopId}::uuid AND p.deleted_at IS NULL AND p.is_active=true
+        AND COALESCE(i.pos_enabled,true)=true
+      ORDER BY p.name,p.id
+    `);
+    return rows.map((item) => ({
+      ...item,
+      priceMinor: Number(item.priceMinor),
+    }));
   }
 
   async updateSettings(
@@ -228,9 +548,7 @@ export class KitchenService {
       SELECT timing,advance_percent FROM kitchen_payment_policies
       WHERE shop_id=${shopId}::uuid AND order_type=${orderType}
     `);
-    const timing =
-      rows[0]?.timing ??
-      (orderType === 'online' ? 'before_preparation' : 'after_service');
+    const timing = rows[0]?.timing ?? 'after_service';
     const advancePercent = Number(rows[0]?.advance_percent ?? 0);
     const requiredAdvanceMinor =
       timing === 'before_preparation'
@@ -238,7 +556,14 @@ export class KitchenService {
         : timing === 'partial_advance'
           ? Math.floor((totalMinor * advancePercent) / 100 + 0.5)
           : 0;
-    return { timing, advancePercent, requiredAdvanceMinor };
+    return {
+      orderType,
+      timing,
+      advancePercent,
+      totalMinor,
+      requiredAdvanceMinor,
+      configured: rows.length > 0,
+    };
   }
 
   notifyTicketEnqueued(
@@ -595,12 +920,13 @@ export class KitchenService {
         coalesce(b.total_minor,0) AS "totalMinor",coalesce(b.paid_minor,0) AS "paidMinor"
       FROM dining_tables t JOIN dining_areas a ON a.id=t.area_id AND a.shop_id=t.shop_id
       LEFT JOIN LATERAL (
-        SELECT id,token,guest_count,waiter_actor_id,opened_at
+        SELECT id,token,guest_count,waiter_actor_id,opened_at,bill_requested_at
         FROM table_sessions WHERE shop_id=t.shop_id AND table_id=t.id AND state='open' LIMIT 1
       ) s ON true
       LEFT JOIN LATERAL (
         SELECT ss.id,
-          coalesce((SELECT sum(line_total_minor) FROM table_bill_items WHERE shop_id=t.shop_id AND session_id=ss.id),0)
+          coalesce((SELECT sum(round(line_total_minor * (quantity-cancelled_quantity) / quantity)::int)
+            FROM table_bill_items WHERE shop_id=t.shop_id AND session_id=ss.id),0)
             -ss.discount_minor+ss.rounding_minor AS total_minor,
           coalesce((SELECT sum(paid_minor) FROM table_bill_splits WHERE shop_id=t.shop_id AND session_id=ss.id),0) AS paid_minor
         FROM table_sessions ss WHERE ss.shop_id=t.shop_id AND ss.table_id=t.id AND ss.state='open' LIMIT 1
@@ -608,7 +934,11 @@ export class KitchenService {
       WHERE t.shop_id=${shopId}::uuid
       ORDER BY a.sort_order,a.name,t.name,t.id
     `);
-    return rows;
+    return rows.map((row) => ({
+      ...row,
+      totalMinor: Number(row.totalMinor),
+      paidMinor: Number(row.paidMinor),
+    }));
   }
 
   async createTable(shopId: string, actorId: string, input: DiningTableDto) {
@@ -725,6 +1055,13 @@ export class KitchenService {
           throw new ConflictException('This table already has an active bill');
         if (input.guestCount > table[0].seats)
           throw new BadRequestException('Guest count exceeds table seats');
+        if (
+          (await this.actorType(tx, shopId, actorId)) === 'staff' &&
+          input.waiterUserId &&
+          input.waiterUserId !== actorId
+        ) {
+          throw new ForbiddenException('Waiters can only assign themselves');
+        }
         if (input.waiterUserId)
           await this.assertOperationalActor(tx, shopId, input.waiterUserId);
         const token = await this.nextTableToken(tx, shopId);
@@ -752,7 +1089,14 @@ export class KitchenService {
     );
   }
 
-  async session(shopId: string, sessionId: string) {
+  async session(shopId: string, sessionId: string, actorId?: string) {
+    if (actorId)
+      await this.assertAssignedWaiter(
+        this.database,
+        shopId,
+        sessionId,
+        actorId,
+      );
     const sessions = await this.database.$queryRaw<
       Array<Record<string, unknown>>
     >(Prisma.sql`
@@ -767,8 +1111,16 @@ export class KitchenService {
     if (!sessions[0]) throw new NotFoundException('Table session not found');
     const [items, shares] = await Promise.all([
       this.database.$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`
-        SELECT id,product_id AS "productId",name,quantity,unit_price_minor AS "unitPriceMinor",
-          line_total_minor AS "lineTotalMinor",note,round_key AS "roundKey",created_at AS "createdAt"
+        SELECT id,product_id AS "productId",name,quantity,cancelled_quantity AS "cancelledQuantity",
+          unit_price_minor AS "unitPriceMinor",
+          round(line_total_minor * (quantity-cancelled_quantity) / quantity)::int AS "lineTotalMinor",
+          note,round_key AS "roundKey",created_at AS "createdAt",
+          served_at AS "servedAt",
+          (SELECT k.status FROM table_item_rounds r
+           JOIN kitchen_ticket_items k ON k.shop_id=r.shop_id AND k.ticket_id=r.ticket_id
+           WHERE r.shop_id=table_bill_items.shop_id AND r.session_id=table_bill_items.session_id
+             AND r.round_key=table_bill_items.round_key AND k.source_item_id=table_bill_items.source_item_id
+           LIMIT 1) AS "kitchenStatus"
         FROM table_bill_items WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid
         ORDER BY created_at,id
       `),
@@ -787,6 +1139,33 @@ export class KitchenService {
       (sum, share) => sum + Number(share.paidMinor),
       0,
     );
+    const requirement = await this.paymentRequirement(
+      shopId,
+      'pos',
+      totalMinor,
+      this.database,
+    );
+    const depositCollectedMinor = await this.tableDepositBalance(
+      this.database,
+      shopId,
+      sessionId,
+    );
+    const depositPendingMinor = await this.pendingTableDepositBalance(
+      this.database,
+      shopId,
+      sessionId,
+    );
+    const deposits = await this.database.$queryRaw<
+      Array<Record<string, unknown>>
+    >(Prisma.sql`
+      SELECT d.id,d.method,d.status,d.amount_minor AS "amountMinor",
+        coalesce((SELECT sum(r.amount_minor) FROM table_deposit_refunds r
+          WHERE r.shop_id=d.shop_id AND r.session_id=d.session_id AND r.deposit_id=d.id),0)::int AS "refundedMinor",
+        d.register_entry_id AS "registerEntryId",d.waiter_movement_id AS "waiterMovementId",
+        d.created_at AS "createdAt"
+      FROM table_deposits d WHERE d.shop_id=${shopId}::uuid AND d.session_id=${sessionId}::uuid
+      ORDER BY d.created_at,d.id
+    `);
     return {
       ...sessions[0],
       items,
@@ -794,6 +1173,17 @@ export class KitchenService {
       totalMinor,
       paidMinor,
       dueMinor: Math.max(0, totalMinor - paidMinor),
+      paymentTiming: requirement.timing,
+      depositRequiredMinor: requirement.requiredAdvanceMinor,
+      depositCollectedMinor,
+      depositPendingMinor,
+      depositDueMinor: Math.max(
+        0,
+        requirement.requiredAdvanceMinor -
+          depositCollectedMinor -
+          depositPendingMinor,
+      ),
+      deposits,
     };
   }
 
@@ -827,6 +1217,7 @@ export class KitchenService {
       `);
         if (!session[0] || session[0].state !== 'open')
           throw new ConflictException('Table session is not open');
+        await this.assertAssignedWaiter(tx, shopId, sessionId, actorId);
         const prior = await tx.$queryRaw<
           Array<{ ticket_id: string }>
         >(Prisma.sql`
@@ -835,7 +1226,26 @@ export class KitchenService {
       `);
         if (prior[0])
           return this.kitchenTicketSummaryById(tx, shopId, prior[0].ticket_id);
-        const ids = input.items.map((item) => item.productId);
+        const pendingPrior = await tx.$queryRaw<
+          Array<{ status: string; ticket_id: string | null }>
+        >(Prisma.sql`
+          SELECT status,ticket_id FROM table_pending_rounds
+          WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid AND round_key=${input.idempotencyKey}
+        `);
+        if (pendingPrior[0]?.status === 'pending')
+          return {
+            ticketId: null,
+            token: session[0].token,
+            state: 'awaiting_deposit',
+            roundKey: input.idempotencyKey,
+          };
+        if (pendingPrior[0]?.ticket_id)
+          return this.kitchenTicketSummaryById(
+            tx,
+            shopId,
+            pendingPrior[0].ticket_id,
+          );
+        const ids = [...new Set(input.items.map((item) => item.productId))];
         const catalog = await tx.$queryRaw<
           Array<{
             id: string;
@@ -858,20 +1268,24 @@ export class KitchenService {
               `${product.name} is not enabled for POS`,
             );
         }
+        const sourceLineIds = input.items.map(() => randomUUID());
         const stockSnapshots =
-          await this.tableStock.consumeTableItemsInTransaction({
+          await this.tableStock.reserveTableItemsInTransaction({
             tx,
             shopId,
             sessionId,
             actorId,
             roundKey: input.idempotencyKey,
-            items: input.items,
+            items: input.items.map((item, index) => ({
+              ...item,
+              sourceLineId: sourceLineIds[index],
+            })),
           });
         const snapshots: TableItemSnapshot[] = stockSnapshots.map(
           (snapshot, index) => {
             const item = input.items[index];
             return {
-              sourceItemId: randomUUID(),
+              sourceItemId: sourceLineIds[index],
               productId: snapshot.productId,
               name: snapshot.name,
               quantity: snapshot.quantity,
@@ -911,24 +1325,6 @@ export class KitchenService {
             amountMinor: lineTotalMinor,
           });
         }
-        const ticket = await this.enqueueItems(
-          {
-            shopId,
-            sourceType: 'table',
-            sourceId: sessionId,
-            roundKey: input.idempotencyKey,
-            items: snapshots,
-            tableId: session[0].table_id,
-            tableToken: session[0].token,
-            waiterUserId: session[0].waiter_actor_id,
-            actorId,
-          },
-          tx,
-        );
-        await tx.$executeRaw(Prisma.sql`
-        INSERT INTO table_item_rounds(shop_id,session_id,round_key,ticket_id)
-        VALUES(${shopId}::uuid,${sessionId}::uuid,${input.idempotencyKey},${ticket.ticketId}::uuid)
-      `);
         const splitRows = await tx.$queryRaw<
           Array<{
             id: string;
@@ -981,16 +1377,78 @@ export class KitchenService {
           `);
           }
         }
+        const bill = await this.sessionWithClient(tx, shopId, sessionId);
+        const requirement = await this.paymentRequirement(
+          shopId,
+          'pos',
+          bill.totalMinor,
+          tx,
+        );
+        const deposits = await this.tableDepositBalance(tx, shopId, sessionId);
+        if (deposits < requirement.requiredAdvanceMinor) {
+          await tx.$executeRaw(Prisma.sql`
+            INSERT INTO table_pending_rounds(shop_id,session_id,round_key,required_advance_minor)
+            VALUES(${shopId}::uuid,${sessionId}::uuid,${input.idempotencyKey},${requirement.requiredAdvanceMinor})
+          `);
+          await this.audit(
+            tx,
+            shopId,
+            actorId,
+            'table.items_waiting_for_deposit',
+            sessionId,
+            {
+              itemCount: billItemIds.length,
+              roundKey: input.idempotencyKey,
+              requiredAdvanceMinor: requirement.requiredAdvanceMinor,
+              depositedMinor: deposits,
+            },
+          );
+          return {
+            ticketId: null,
+            token: session[0].token,
+            state: 'awaiting_deposit',
+            roundKey: input.idempotencyKey,
+          };
+        }
+        await this.tableStock.consumeReservedTableItemsInTransaction({
+          tx,
+          shopId,
+          sessionId,
+          actorId,
+          roundKey: input.idempotencyKey,
+        });
+        const ticket = await this.enqueueItems(
+          {
+            shopId,
+            sourceType: 'table',
+            sourceId: sessionId,
+            roundKey: input.idempotencyKey,
+            items: snapshots,
+            tableId: session[0].table_id,
+            tableToken: session[0].token,
+            waiterUserId: session[0].waiter_actor_id,
+            actorId,
+          },
+          tx,
+        );
+        await tx.$executeRaw(Prisma.sql`
+          INSERT INTO table_item_rounds(shop_id,session_id,round_key,ticket_id)
+          VALUES(${shopId}::uuid,${sessionId}::uuid,${input.idempotencyKey},${ticket.ticketId}::uuid)
+        `);
         await this.audit(tx, shopId, actorId, 'table.items_added', sessionId, {
           itemCount: billItemIds.length,
           roundKey: input.idempotencyKey,
           ticketId: ticket.ticketId,
         });
+        await tx.$executeRaw(Prisma.sql`
+          INSERT INTO table_pending_rounds(shop_id,session_id,round_key,required_advance_minor,status,ticket_id)
+          VALUES(${shopId}::uuid,${sessionId}::uuid,${input.idempotencyKey},${requirement.requiredAdvanceMinor},'queued',${ticket.ticketId}::uuid)
+        `);
         return ticket;
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
-    this.notifyTicketEnqueued(shopId, ticket);
+    if (ticket.ticketId) this.notifyTicketEnqueued(shopId, ticket);
     return ticket;
   }
 
@@ -1003,24 +1461,58 @@ export class KitchenService {
   ) {
     return this.database.$transaction(
       async (tx) => {
+        if ((await this.actorType(tx, shopId, actorId)) === 'staff')
+          throw new ForbiddenException(
+            'Waiters must request item cancellation for owner review',
+          );
         await this.assertEditableSession(tx, shopId, sessionId);
+        await this.assertAssignedWaiter(tx, shopId, sessionId, actorId);
         await this.assertNoSplits(tx, shopId, sessionId);
         const items = await tx.$queryRaw<
-          Array<{ source_item_id: string; status: string }>
+          Array<{
+            source_item_id: string;
+            round_key: string;
+            product_id: string;
+            status: string | null;
+          }>
         >(Prisma.sql`
-          SELECT i.source_item_id,k.status FROM table_bill_items i
+          SELECT i.source_item_id,i.round_key,i.product_id,k.status FROM table_bill_items i
           JOIN table_sessions s ON s.id=i.session_id AND s.shop_id=i.shop_id
-          JOIN table_item_rounds r ON r.shop_id=i.shop_id AND r.session_id=i.session_id AND r.round_key=i.round_key
-          JOIN kitchen_ticket_items k ON k.shop_id=i.shop_id AND k.ticket_id=r.ticket_id AND k.source_item_id=i.source_item_id
+          LEFT JOIN table_item_rounds r ON r.shop_id=i.shop_id AND r.session_id=i.session_id AND r.round_key=i.round_key
+          LEFT JOIN kitchen_ticket_items k ON k.shop_id=i.shop_id AND k.ticket_id=r.ticket_id AND k.source_item_id=i.source_item_id
           WHERE i.shop_id=${shopId}::uuid AND i.session_id=${sessionId}::uuid AND i.id=${billItemId}::uuid
-          FOR UPDATE OF i,k
+          FOR UPDATE OF i
         `);
         const item = items[0];
         if (!item) throw new NotFoundException('Active table item not found');
-        if (!['new', 'preparing'].includes(item.status))
+        if (item.status && !['new', 'preparing'].includes(item.status))
           throw new ConflictException(
             'Ready or served items need a POS return instead of table cancellation',
           );
+        if (!item.status) {
+          const release =
+            input.disposition === 'unused'
+              ? this.tableStock.releaseUnusedTableItemsInTransaction.bind(
+                  this.tableStock,
+                )
+              : this.tableStock.wasteReservedTableItemsInTransaction.bind(
+                  this.tableStock,
+                );
+          await release({
+            tx,
+            shopId,
+            sessionId,
+            actorId,
+            roundKey: item.round_key,
+            sourceLineId: item.source_item_id,
+            reason: input.reason,
+          });
+        }
+        const subtotalBeforeCancellation = await this.tableSubtotal(
+          tx,
+          shopId,
+          sessionId,
+        );
         const result = await this.tableStock.cancelTableItemInTransaction({
           tx,
           shopId,
@@ -1039,6 +1531,12 @@ export class KitchenService {
           actorId,
           tx,
         );
+        await this.reconcileTableAdjustment(
+          tx,
+          shopId,
+          sessionId,
+          subtotalBeforeCancellation,
+        );
         await this.audit(
           tx,
           shopId,
@@ -1051,6 +1549,257 @@ export class KitchenService {
           },
         );
         return result;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+  }
+
+  async serveTableItem(
+    shopId: string,
+    sessionId: string,
+    billItemId: string,
+    actorId: string,
+  ) {
+    return this.database.$transaction(async (tx) => {
+      await this.assertEditableSession(tx, shopId, sessionId);
+      await this.assertAssignedWaiter(tx, shopId, sessionId, actorId);
+      const rows = await tx.$queryRaw<
+        Array<{ status: string; served_at: Date | null }>
+      >(Prisma.sql`
+        SELECT k.status,i.served_at FROM table_bill_items i
+        JOIN table_item_rounds r ON r.shop_id=i.shop_id AND r.session_id=i.session_id AND r.round_key=i.round_key
+        JOIN kitchen_ticket_items k ON k.shop_id=i.shop_id AND k.ticket_id=r.ticket_id AND k.source_item_id=i.source_item_id
+        WHERE i.shop_id=${shopId}::uuid AND i.session_id=${sessionId}::uuid AND i.id=${billItemId}::uuid
+        FOR UPDATE OF i
+      `);
+      const item = rows[0];
+      if (!item) throw new NotFoundException('Table item not found');
+      if (item.status !== 'ready')
+        throw new ConflictException('Only ready items can be marked served');
+      if (item.served_at)
+        return { billItemId, servedAt: item.served_at, alreadyServed: true };
+      const updated = await tx.$queryRaw<Array<{ served_at: Date }>>(Prisma.sql`
+        UPDATE table_bill_items SET served_at=now(),served_by=${actorId}::uuid
+        WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid AND id=${billItemId}::uuid
+        RETURNING served_at
+      `);
+      await this.audit(tx, shopId, actorId, 'table.item_served', billItemId, {
+        servedAt: updated[0].served_at,
+      });
+      return {
+        billItemId,
+        servedAt: updated[0].served_at,
+        alreadyServed: false,
+      };
+    });
+  }
+
+  async requestTableItemCancellation(
+    shopId: string,
+    sessionId: string,
+    billItemId: string,
+    actorId: string,
+    input: RequestTableItemCancellationDto,
+  ) {
+    return this.database.$transaction(async (tx) => {
+      await this.assertEditableSession(tx, shopId, sessionId);
+      await this.assertAssignedWaiter(tx, shopId, sessionId, actorId);
+      await this.assertNoSplits(tx, shopId, sessionId);
+      const items = await tx.$queryRaw<
+        Array<{ status: string | null }>
+      >(Prisma.sql`
+        SELECT k.status
+        FROM table_bill_items i
+        LEFT JOIN table_item_rounds r ON r.shop_id=i.shop_id AND r.session_id=i.session_id AND r.round_key=i.round_key
+        LEFT JOIN kitchen_ticket_items k ON k.shop_id=i.shop_id AND k.ticket_id=r.ticket_id AND k.source_item_id=i.source_item_id
+        WHERE i.shop_id=${shopId}::uuid AND i.session_id=${sessionId}::uuid AND i.id=${billItemId}::uuid
+        FOR UPDATE OF i
+      `);
+      if (!items[0]) throw new NotFoundException('Active table item not found');
+      if (items[0].status && !['new', 'preparing'].includes(items[0].status))
+        throw new ConflictException(
+          'Ready or served items cannot be cancelled',
+        );
+      const existing = await tx.$queryRaw<
+        Array<Record<string, unknown>>
+      >(Prisma.sql`
+        SELECT id,shop_id AS "shopId",session_id AS "sessionId",bill_item_id AS "billItemId",
+          requested_by AS "requestedBy",reason,status,created_at AS "createdAt"
+        FROM table_cancellation_requests
+        WHERE shop_id=${shopId}::uuid AND bill_item_id=${billItemId}::uuid AND status='pending'
+        FOR UPDATE
+      `);
+      if (existing[0]) return existing[0];
+      const requestId = randomUUID();
+      const rows = await tx.$queryRaw<
+        Array<Record<string, unknown>>
+      >(Prisma.sql`
+        INSERT INTO table_cancellation_requests(id,shop_id,session_id,bill_item_id,requested_by,reason)
+        VALUES(${requestId}::uuid,${shopId}::uuid,${sessionId}::uuid,${billItemId}::uuid,${actorId}::uuid,${input.reason.trim()})
+        RETURNING id,shop_id AS "shopId",session_id AS "sessionId",bill_item_id AS "billItemId",
+          requested_by AS "requestedBy",reason,status,created_at AS "createdAt"
+      `);
+      await this.audit(
+        tx,
+        shopId,
+        actorId,
+        'table.item_cancellation_requested',
+        billItemId,
+        {
+          requestId,
+          reason: input.reason.trim(),
+        },
+      );
+      return rows[0];
+    });
+  }
+
+  async pendingTableItemCancellations(shopId: string) {
+    return this.database.$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`
+      SELECT r.id,r.session_id AS "sessionId",r.bill_item_id AS "billItemId",
+        r.requested_by AS "requestedBy",r.reason,r.created_at AS "createdAt",
+        i.name AS "itemName",i.quantity,t.name AS "tableName",s.token AS "tableToken"
+      FROM table_cancellation_requests r
+      JOIN table_bill_items i ON i.id=r.bill_item_id AND i.shop_id=r.shop_id
+      JOIN table_sessions s ON s.id=r.session_id AND s.shop_id=r.shop_id
+      JOIN dining_tables t ON t.id=s.table_id AND t.shop_id=s.shop_id
+      WHERE r.shop_id=${shopId}::uuid AND r.status='pending'
+      ORDER BY r.created_at,r.id
+    `);
+  }
+
+  async reviewTableItemCancellation(
+    shopId: string,
+    requestId: string,
+    actorId: string,
+    input: ReviewTableItemCancellationDto,
+  ) {
+    return this.database.$transaction(
+      async (tx) => {
+        if ((await this.actorType(tx, shopId, actorId)) !== 'user')
+          throw new ForbiddenException(
+            'Only the shop owner can review cancellation requests',
+          );
+        const requests = await tx.$queryRaw<
+          Array<{
+            session_id: string;
+            bill_item_id: string;
+            reason: string;
+            status: string;
+          }>
+        >(Prisma.sql`
+          SELECT session_id,bill_item_id,reason,status FROM table_cancellation_requests
+          WHERE shop_id=${shopId}::uuid AND id=${requestId}::uuid FOR UPDATE
+        `);
+        const request = requests[0];
+        if (!request)
+          throw new NotFoundException('Cancellation request not found');
+        if (request.status !== 'pending')
+          throw new ConflictException(
+            'Cancellation request was already reviewed',
+          );
+        if (input.status === 'approved' && !input.disposition)
+          throw new BadRequestException(
+            'Choose whether the item was unused or wasted',
+          );
+
+        let stockResult: unknown = undefined;
+        if (input.status === 'approved') {
+          await this.assertEditableSession(tx, shopId, request.session_id);
+          await this.assertNoSplits(tx, shopId, request.session_id);
+          const itemRows = await tx.$queryRaw<
+            Array<{
+              source_item_id: string;
+              round_key: string;
+              product_id: string;
+              status: string | null;
+            }>
+          >(Prisma.sql`
+            SELECT i.source_item_id,i.round_key,i.product_id,k.status FROM table_bill_items i
+            LEFT JOIN table_item_rounds r ON r.shop_id=i.shop_id AND r.session_id=i.session_id AND r.round_key=i.round_key
+            LEFT JOIN kitchen_ticket_items k ON k.shop_id=i.shop_id AND k.ticket_id=r.ticket_id AND k.source_item_id=i.source_item_id
+            WHERE i.shop_id=${shopId}::uuid AND i.session_id=${request.session_id}::uuid AND i.id=${request.bill_item_id}::uuid
+            FOR UPDATE OF i
+          `);
+          const item = itemRows[0];
+          if (
+            !item ||
+            (item.status && !['new', 'preparing'].includes(item.status))
+          )
+            throw new ConflictException(
+              'Item is no longer eligible for cancellation',
+            );
+          if (!item.status) {
+            const release =
+              input.disposition === 'unused'
+                ? this.tableStock.releaseUnusedTableItemsInTransaction.bind(
+                    this.tableStock,
+                  )
+                : this.tableStock.wasteReservedTableItemsInTransaction.bind(
+                    this.tableStock,
+                  );
+            await release({
+              tx,
+              shopId,
+              sessionId: request.session_id,
+              actorId,
+              roundKey: item.round_key,
+              sourceLineId: item.source_item_id,
+              reason: request.reason,
+            });
+          }
+          const subtotalBeforeCancellation = await this.tableSubtotal(
+            tx,
+            shopId,
+            request.session_id,
+          );
+          stockResult = await this.tableStock.cancelTableItemInTransaction({
+            tx,
+            shopId,
+            sessionId: request.session_id,
+            billItemId: request.bill_item_id,
+            actorId,
+            reason: request.reason,
+            disposition: input.disposition!,
+          });
+          await this.cancelSourceItems(
+            shopId,
+            'table',
+            request.session_id,
+            [item.source_item_id],
+            request.reason,
+            actorId,
+            tx,
+          );
+          await this.reconcileTableAdjustment(
+            tx,
+            shopId,
+            request.session_id,
+            subtotalBeforeCancellation,
+          );
+        }
+        const rows = await tx.$queryRaw<
+          Array<Record<string, unknown>>
+        >(Prisma.sql`
+          UPDATE table_cancellation_requests SET status=${input.status},
+            disposition=${input.status === 'approved' ? input.disposition : null},
+            decision_reason=${input.decisionReason?.trim() || null},decided_by=${actorId}::uuid,decided_at=now()
+          WHERE shop_id=${shopId}::uuid AND id=${requestId}::uuid
+          RETURNING id,status,disposition,decision_reason AS "decisionReason",decided_at AS "decidedAt"
+        `);
+        await this.audit(
+          tx,
+          shopId,
+          actorId,
+          `table.item_cancellation_${input.status}`,
+          request.bill_item_id,
+          {
+            requestId,
+            disposition: input.disposition ?? null,
+            decisionReason: input.decisionReason?.trim() || null,
+          },
+        );
+        return { ...rows[0], stockResult };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
@@ -1070,6 +1819,10 @@ export class KitchenService {
       `);
       if (!session[0] || session[0].state !== 'open')
         throw new NotFoundException('Open table session not found');
+      const actorType = await this.actorType(tx, shopId, actorId);
+      if (actorType === 'staff' && input.waiterUserId !== actorId)
+        throw new ForbiddenException('Waiters can only assign themselves');
+      await this.assertAssignedWaiter(tx, shopId, sessionId, actorId, true);
       if (input.waiterUserId)
         await this.assertOperationalActor(tx, shopId, input.waiterUserId);
       const changed = await tx.$queryRaw<
@@ -1097,6 +1850,7 @@ export class KitchenService {
 
   async requestBill(shopId: string, sessionId: string, actorId: string) {
     const result = await this.database.$transaction(async (tx) => {
+      await this.assertAssignedWaiter(tx, shopId, sessionId, actorId);
       const rows = await tx.$queryRaw<
         Array<Record<string, unknown>>
       >(Prisma.sql`
@@ -1127,21 +1881,13 @@ export class KitchenService {
     shopId: string,
     sessionId: string,
     actorId: string,
-    discountMinor: number,
-    roundingMinor: number,
+    input: TableAdjustmentDto,
     tx?: Prisma.TransactionClient,
   ): Promise<ProvisionalBillView> {
     if (!tx) {
       return this.database.$transaction(
         (manager) =>
-          this.setTableAdjustment(
-            shopId,
-            sessionId,
-            actorId,
-            discountMinor,
-            roundingMinor,
-            manager,
-          ),
+          this.setTableAdjustment(shopId, sessionId, actorId, input, manager),
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
     }
@@ -1154,6 +1900,8 @@ export class KitchenService {
     `);
     if (!openSession[0])
       throw new NotFoundException('Open table session not found');
+    await this.assertAssignedWaiter(client, shopId, sessionId, actorId);
+    const { discountMinor, roundingMinor } = input;
     if (
       !Number.isInteger(discountMinor) ||
       discountMinor < 0 ||
@@ -1164,10 +1912,31 @@ export class KitchenService {
       throw new BadRequestException('Bill adjustment values are invalid');
     }
     const result = await client.$queryRaw<Array<{ total: bigint }>>(Prisma.sql`
-      SELECT coalesce(sum(line_total_minor),0) AS total FROM table_bill_items
+      SELECT coalesce(sum(round(line_total_minor * (quantity-cancelled_quantity) / quantity)::int),0) AS total
+      FROM table_bill_items
       WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid
     `);
     const subtotal = Number(result[0]?.total ?? 0);
+    const actorType = await this.actorType(client, shopId, actorId);
+    const settings = await client.$queryRaw<
+      Array<{ staff_discount_percent: number; below_cost: string }>
+    >(Prisma.sql`
+      SELECT coalesce(p.staff_discount_percent,0) AS staff_discount_percent,
+        coalesce(s.below_cost,m.below_cost,'approval') AS below_cost
+      FROM shops s LEFT JOIN pos_settings p ON p.shop_id=s.id
+      LEFT JOIN shop_models m ON m.id=s.business_model_id
+      WHERE s.id=${shopId}::uuid
+    `);
+    const effectiveDiscount = discountMinor - roundingMinor;
+    if (
+      actorType === 'staff' &&
+      BigInt(effectiveDiscount) * 100n >
+        BigInt(subtotal) * BigInt(settings[0]?.staff_discount_percent ?? 0)
+    )
+      throw new ForbiddenException({
+        code: 'DISCOUNT_OWNER_REQUIRED',
+        message: 'The table adjustment exceeds the staff discount limit',
+      });
     if (
       discountMinor > subtotal ||
       subtotal - discountMinor + roundingMinor < 0
@@ -1183,6 +1952,40 @@ export class KitchenService {
       throw new ConflictException(
         'Bill adjustments are locked after splitting',
       );
+    const costLines = await client.$queryRaw<
+      Array<{
+        id: string;
+        line_total_minor: number;
+        cost_minor_snapshot: number | null;
+      }>
+    >(Prisma.sql`
+      SELECT id,round(line_total_minor*(quantity-cancelled_quantity)/quantity)::int AS line_total_minor,
+        cost_minor_snapshot
+      FROM table_bill_items WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid
+        AND cancelled_quantity<quantity ORDER BY id FOR UPDATE
+    `);
+    const belowCost = costLines.some((line) => {
+      if (line.cost_minor_snapshot === null) return false;
+      const allocated = subtotal
+        ? Math.floor(
+            (effectiveDiscount * line.line_total_minor) / subtotal + 0.5,
+          )
+        : 0;
+      return line.line_total_minor - allocated < line.cost_minor_snapshot;
+    });
+    const belowCostPolicy = settings[0]?.below_cost ?? 'approval';
+    if (belowCost && belowCostPolicy === 'block')
+      throw new ForbiddenException('Sales below cost are disabled');
+    if (
+      belowCost &&
+      belowCostPolicy === 'approval' &&
+      (actorType !== 'user' || !input.belowCostApprovalReason?.trim())
+    )
+      throw new ForbiddenException({
+        code: 'OWNER_APPROVAL_REQUIRED',
+        message:
+          'An owner must approve the below-cost adjustment with a reason',
+      });
     const changed = await client.$executeRaw(Prisma.sql`
       UPDATE table_sessions SET discount_minor=${discountMinor},rounding_minor=${roundingMinor},updated_at=now()
       WHERE shop_id=${shopId}::uuid AND id=${sessionId}::uuid AND state='open'
@@ -1194,7 +1997,15 @@ export class KitchenService {
       actorId,
       'table.bill_adjusted',
       sessionId,
-      { discountMinor, roundingMinor },
+      {
+        discountMinor,
+        roundingMinor,
+        belowCostApprovalReason:
+          belowCost && belowCostPolicy === 'approval'
+            ? input.belowCostApprovalReason!.trim()
+            : null,
+        belowCostPolicy,
+      },
     );
     return this.provisionalBill(shopId, sessionId, client);
   }
@@ -1203,7 +2014,10 @@ export class KitchenService {
     shopId: string,
     sessionId: string,
     client: PrismaClient | Prisma.TransactionClient = this.database,
+    actorId?: string,
   ): Promise<ProvisionalBillView> {
+    if (actorId)
+      await this.assertAssignedWaiter(client, shopId, sessionId, actorId);
     const session = await this.sessionWithClient(client, shopId, sessionId);
     return {
       sessionId,
@@ -1226,6 +2040,7 @@ export class KitchenService {
   ) {
     return this.database.$transaction(
       async (tx) => {
+        await this.assertAssignedWaiter(tx, shopId, sessionId, actorId);
         const session = await this.sessionWithClient(
           tx,
           shopId,
@@ -1246,8 +2061,13 @@ export class KitchenService {
           session.items,
           totalMinor,
         );
-        const shares: Array<{ id: string; label: string; totalMinor: number }> =
-          [];
+        const shares: Array<{
+          id: string;
+          label: string;
+          totalMinor: number;
+          paidMinor: number;
+          lockedAt: Date | null;
+        }> = [];
         for (let index = 0; index < allocations.length; index++) {
           const allocation = allocations[index];
           const id = randomUUID();
@@ -1267,16 +2087,73 @@ export class KitchenService {
             id,
             label: allocation.label,
             totalMinor: allocation.totalMinor,
+            paidMinor: 0,
+            lockedAt: null,
           });
+        }
+        const depositRows = await tx.$queryRaw<
+          Array<{ id: string; available_minor: number }>
+        >(Prisma.sql`
+          SELECT d.id,(d.amount_minor-coalesce((SELECT sum(r.amount_minor) FROM table_deposit_refunds r
+            WHERE r.shop_id=d.shop_id AND r.session_id=d.session_id AND r.deposit_id=d.id),0))::int AS available_minor
+          FROM table_deposits d WHERE d.shop_id=${shopId}::uuid AND d.session_id=${sessionId}::uuid AND d.status='confirmed'
+          ORDER BY d.created_at,d.id FOR UPDATE
+        `);
+        const deposits = depositRows.map((row) => ({
+          id: row.id,
+          remaining: Number(row.available_minor),
+        }));
+        let depositIndex = 0;
+        for (const share of shares) {
+          let remaining = Math.min(
+            share.totalMinor,
+            deposits.reduce((sum, deposit) => sum + deposit.remaining, 0),
+          );
+          if (!remaining) continue;
+          const paidMinor = remaining;
+          while (remaining > 0 && depositIndex < deposits.length) {
+            const deposit = deposits[depositIndex];
+            if (deposit.remaining <= 0) {
+              depositIndex++;
+              continue;
+            }
+            const amount = Math.min(remaining, deposit.remaining);
+            await tx.$executeRaw(Prisma.sql`
+              INSERT INTO table_deposit_allocations(shop_id,session_id,deposit_id,split_id,amount_minor)
+              VALUES(${shopId}::uuid,${sessionId}::uuid,${deposit.id}::uuid,${share.id}::uuid,${amount})
+            `);
+            deposit.remaining -= amount;
+            remaining -= amount;
+          }
+          share.paidMinor = paidMinor;
+          const lockedAt = paidMinor === share.totalMinor ? new Date() : null;
+          const updated = await tx.$queryRaw<
+            Array<{ locked_at: Date | null }>
+          >(Prisma.sql`
+            UPDATE table_bill_splits SET paid_minor=${paidMinor},locked_at=${lockedAt}::timestamptz,updated_at=now()
+            WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid AND id=${share.id}::uuid
+            RETURNING locked_at
+          `);
+          share.lockedAt = updated[0].locked_at;
         }
         await this.audit(tx, shopId, actorId, 'table.bill_split', sessionId, {
           method: input.method,
-          shares: shares.map(({ id, label, totalMinor: amount }) => ({
-            id,
-            label,
-            amountMinor: amount,
-          })),
+          shares: shares.map(
+            ({ id, label, totalMinor: amount, paidMinor }) => ({
+              id,
+              label,
+              amountMinor: amount,
+              depositPaidMinor: paidMinor,
+            }),
+          ),
         });
+        if (shares.every((share) => share.paidMinor === share.totalMinor))
+          await this.tableStock.recognizeTableSaleInTransaction({
+            tx,
+            shopId,
+            sessionId,
+            actorId,
+          });
         return shares;
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
@@ -1292,6 +2169,7 @@ export class KitchenService {
   ) {
     return this.database.$transaction(
       async (tx) => {
+        await this.assertAssignedWaiter(tx, shopId, sessionId, actorId);
         const prior = await tx.$queryRaw<
           Array<{
             id: string;
@@ -1552,6 +2430,8 @@ export class KitchenService {
   ) {
     return this.database.$transaction(
       async (tx) => {
+        if (sessionId)
+          await this.assertAssignedWaiter(tx, shopId, sessionId, actorId);
         const payments = await tx.$queryRaw<
           Array<{
             id: string;
@@ -1646,6 +2526,7 @@ export class KitchenService {
   ) {
     return this.database.$transaction(
       async (tx) => {
+        await this.assertAssignedWaiter(tx, shopId, sessionId, actorId);
         const session = await this.assertEditableSession(tx, shopId, sessionId);
         await this.assertNoSplits(tx, shopId, sessionId);
         const target = await tx.$queryRaw<
@@ -1693,6 +2574,13 @@ export class KitchenService {
       throw new BadRequestException('Choose a different active table');
     return this.database.$transaction(
       async (tx) => {
+        await this.assertAssignedWaiter(tx, shopId, sessionId, actorId);
+        await this.assertAssignedWaiter(
+          tx,
+          shopId,
+          input.targetSessionId,
+          actorId,
+        );
         const source = await this.assertEditableSession(tx, shopId, sessionId);
         const target = await this.assertEditableSession(
           tx,
@@ -1701,6 +2589,15 @@ export class KitchenService {
         );
         await this.assertNoSplits(tx, shopId, sessionId);
         await this.assertNoSplits(tx, shopId, input.targetSessionId);
+        if (
+          Number(source.discount_minor) !== 0 ||
+          Number(source.rounding_minor) !== 0 ||
+          Number(target.discount_minor) !== 0 ||
+          Number(target.rounding_minor) !== 0
+        )
+          throw new ConflictException(
+            'Clear bill adjustments before merging sessions',
+          );
         if (
           Number(source.guest_count) + Number(target.guest_count) >
           Number(target.seats)
@@ -1740,6 +2637,7 @@ export class KitchenService {
   async closeTable(shopId: string, sessionId: string, actorId: string) {
     return this.database.$transaction(
       async (tx) => {
+        await this.assertAssignedWaiter(tx, shopId, sessionId, actorId);
         await this.assertEditableSession(tx, shopId, sessionId);
         const summary = await this.sessionWithClient(tx, shopId, sessionId);
         if (
@@ -1938,9 +2836,10 @@ export class KitchenService {
         rounding_minor: number;
         table_id: string;
         guest_count: number;
+        waiter_actor_id: string | null;
       }>
     >(Prisma.sql`
-      SELECT id,token,state,discount_minor,rounding_minor,table_id,guest_count
+      SELECT id,token,state,discount_minor,rounding_minor,table_id,guest_count,waiter_actor_id
       FROM table_sessions WHERE shop_id=${shopId}::uuid AND id=${sessionId}::uuid ${lock ? Prisma.sql`FOR UPDATE` : Prisma.empty}
     `);
     const row = rows[0];
@@ -1948,16 +2847,53 @@ export class KitchenService {
     const items = await client.$queryRaw<
       Array<Record<string, unknown>>
     >(Prisma.sql`
-      SELECT id,name,quantity,unit_price_minor AS "unitPriceMinor",line_total_minor AS "lineTotalMinor"
+      SELECT id,name,quantity,cancelled_quantity AS "cancelledQuantity",
+        unit_price_minor AS "unitPriceMinor",
+        round(line_total_minor * (quantity-cancelled_quantity) / quantity)::int AS "lineTotalMinor"
       FROM table_bill_items WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid
       ORDER BY created_at,id
     `);
-    const shares = await client.$queryRaw<
-      Array<Record<string, unknown>>
+    const shareRows = await client.$queryRaw<
+      Array<{
+        id: string;
+        label: string;
+        totalMinor: number;
+        paidMinor: number;
+        lockedAt: Date | null;
+      }>
     >(Prisma.sql`
       SELECT id,label,total_minor AS "totalMinor",paid_minor AS "paidMinor",locked_at AS "lockedAt"
       FROM table_bill_splits WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid ORDER BY split_number
     `);
+    const allocations = await client.$queryRaw<
+      Array<{
+        splitId: string;
+        billItemId: string;
+        quantity: number;
+        allocatedMinor: number;
+      }>
+    >(Prisma.sql`
+      SELECT a.split_id AS "splitId",a.bill_item_id AS "billItemId",
+        least(a.quantity,greatest(i.quantity-i.cancelled_quantity,0)) AS quantity,
+        CASE WHEN a.quantity>0 THEN round(a.allocated_minor *
+          least(a.quantity,greatest(i.quantity-i.cancelled_quantity,0)) / a.quantity)::int ELSE 0 END AS "allocatedMinor"
+      FROM table_bill_split_items a
+      JOIN table_bill_splits s ON s.id=a.split_id AND s.shop_id=a.shop_id AND s.session_id=a.session_id
+      JOIN table_bill_items i ON i.id=a.bill_item_id AND i.shop_id=a.shop_id AND i.session_id=a.session_id
+      WHERE a.shop_id=${shopId}::uuid AND a.session_id=${sessionId}::uuid
+        AND a.quantity>0 AND i.quantity>i.cancelled_quantity
+      ORDER BY s.split_number,i.created_at,i.id
+    `);
+    const shares = shareRows.map((share) => ({
+      ...share,
+      items: allocations
+        .filter((allocation) => allocation.splitId === share.id)
+        .map(({ billItemId, quantity, allocatedMinor }) => ({
+          billItemId,
+          quantity: Number(quantity),
+          allocatedMinor: Number(allocatedMinor),
+        })),
+    }));
     const subtotalMinor = items.reduce(
       (sum, item) => sum + Number(item.lineTotalMinor),
       0,
@@ -1991,6 +2927,7 @@ export class KitchenService {
       state: row.state,
       tableId: row.table_id,
       guestCount: row.guest_count,
+      waiterUserId: row.waiter_actor_id,
       discountMinor: Number(row.discount_minor),
       roundingMinor: Number(row.rounding_minor),
       subtotalMinor,
@@ -2131,6 +3068,178 @@ export class KitchenService {
       );
   }
 
+  private async actorType(
+    client: PrismaClient | Prisma.TransactionClient,
+    shopId: string,
+    actorId: string,
+  ) {
+    const rows = await client.$queryRaw<
+      Array<{ actor_type: string }>
+    >(Prisma.sql`
+      SELECT actor_type FROM operational_actors
+      WHERE id=${actorId}::uuid AND shop_id=${shopId}::uuid
+    `);
+    if (!rows[0]) throw new NotFoundException('Operational actor not found');
+    return rows[0].actor_type;
+  }
+
+  private async tableDepositBalance(
+    client: PrismaClient | Prisma.TransactionClient,
+    shopId: string,
+    sessionId: string,
+  ) {
+    const rows = await client.$queryRaw<
+      Array<{ balance_minor: number }>
+    >(Prisma.sql`
+      SELECT (
+        coalesce((SELECT sum(amount_minor) FROM table_deposits
+          WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid AND status='confirmed'),0)
+        -coalesce((SELECT sum(r.amount_minor) FROM table_deposit_refunds r
+          JOIN table_deposits d ON d.id=r.deposit_id AND d.shop_id=r.shop_id AND d.session_id=r.session_id
+          WHERE r.shop_id=${shopId}::uuid AND r.session_id=${sessionId}::uuid),0)
+      )::int AS balance_minor
+    `);
+    return Number(rows[0]?.balance_minor ?? 0);
+  }
+
+  private async pendingTableDepositBalance(
+    client: PrismaClient | Prisma.TransactionClient,
+    shopId: string,
+    sessionId: string,
+    exceptDepositId?: string,
+  ) {
+    const rows = await client.$queryRaw<
+      Array<{ pending_minor: number }>
+    >(Prisma.sql`
+      SELECT coalesce(sum(amount_minor),0)::int AS pending_minor FROM table_deposits
+      WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid AND status='pending'
+        AND (${exceptDepositId ?? null}::uuid IS NULL OR id<>${exceptDepositId ?? null}::uuid)
+    `);
+    return Number(rows[0]?.pending_minor ?? 0);
+  }
+
+  private async queueEligibleTableRounds(
+    shopId: string,
+    sessionId: string,
+    actorId: string,
+  ) {
+    const tickets = await this.database.$transaction(async (tx) => {
+      const sessions = await tx.$queryRaw<
+        Array<{
+          table_id: string;
+          token: string;
+          waiter_actor_id: string | null;
+          state: string;
+        }>
+      >(Prisma.sql`
+        SELECT table_id,token,waiter_actor_id,state FROM table_sessions
+        WHERE shop_id=${shopId}::uuid AND id=${sessionId}::uuid FOR UPDATE
+      `);
+      const session = sessions[0];
+      if (!session || session.state !== 'open')
+        throw new ConflictException('Table session is not open');
+      const bill = await this.sessionWithClient(tx, shopId, sessionId);
+      const requirement = await this.paymentRequirement(
+        shopId,
+        'pos',
+        bill.totalMinor,
+        tx,
+      );
+      const balance = await this.tableDepositBalance(tx, shopId, sessionId);
+      if (balance < requirement.requiredAdvanceMinor) return [];
+      const pending = await tx.$queryRaw<
+        Array<{ round_key: string }>
+      >(Prisma.sql`
+        SELECT round_key FROM table_pending_rounds
+        WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid AND status='pending'
+        ORDER BY created_at,id FOR UPDATE
+      `);
+      const queued = [];
+      for (const round of pending) {
+        await this.tableStock.consumeReservedTableItemsInTransaction({
+          tx,
+          shopId,
+          sessionId,
+          actorId,
+          roundKey: round.round_key,
+        });
+        const rows = await tx.$queryRaw<
+          Array<Record<string, unknown>>
+        >(Prisma.sql`
+          SELECT id AS "sourceItemId",product_id AS "productId",name,quantity,note,
+            unit_price_minor AS "unitPriceMinor",inventory_unit AS unit,
+            cost_mode_snapshot AS "costMode",cost_minor_snapshot AS "costMinor"
+          FROM table_bill_items WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid
+            AND round_key=${round.round_key} AND cancelled_quantity<quantity ORDER BY created_at,id
+        `);
+        if (!rows.length) continue;
+        const ticket = await this.enqueueItems(
+          {
+            shopId,
+            sourceType: 'table',
+            sourceId: sessionId,
+            roundKey: round.round_key,
+            items: rows.map((row) => ({
+              sourceItemId: String(row.sourceItemId),
+              productId: String(row.productId),
+              name: String(row.name),
+              quantity: Number(row.quantity),
+              note: typeof row.note === 'string' ? row.note : null,
+              unitPriceMinor: Number(row.unitPriceMinor),
+              unit: String(row.unit) as TableItemSnapshot['unit'],
+              costMode: String(row.costMode) as TableItemSnapshot['costMode'],
+              costMinor: row.costMinor === null ? null : Number(row.costMinor),
+            })),
+            tableId: session.table_id,
+            tableToken: session.token,
+            waiterUserId: session.waiter_actor_id,
+            actorId,
+          },
+          tx,
+        );
+        await tx.$executeRaw(Prisma.sql`
+          INSERT INTO table_item_rounds(shop_id,session_id,round_key,ticket_id)
+          VALUES(${shopId}::uuid,${sessionId}::uuid,${round.round_key},${ticket.ticketId}::uuid)
+          ON CONFLICT(shop_id,session_id,round_key) DO NOTHING
+        `);
+        await tx.$executeRaw(Prisma.sql`
+          UPDATE table_pending_rounds SET status='queued',ticket_id=${ticket.ticketId}::uuid
+          WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid AND round_key=${round.round_key}
+        `);
+        queued.push(ticket);
+      }
+      return queued;
+    });
+    for (const ticket of tickets) this.notifyTicketEnqueued(shopId, ticket);
+    return tickets;
+  }
+
+  private async assertAssignedWaiter(
+    client: PrismaClient | Prisma.TransactionClient,
+    shopId: string,
+    sessionId: string,
+    actorId: string,
+    allowUnassigned = false,
+  ) {
+    const rows = await client.$queryRaw<
+      Array<{ actor_type: string; waiter_actor_id: string | null }>
+    >(Prisma.sql`
+      SELECT a.actor_type,s.waiter_actor_id
+      FROM operational_actors a
+      JOIN table_sessions s ON s.shop_id=a.shop_id AND s.id=${sessionId}::uuid
+      WHERE a.shop_id=${shopId}::uuid AND a.id=${actorId}::uuid
+    `);
+    const row = rows[0];
+    if (!row) throw new NotFoundException('Table session or actor not found');
+    if (
+      row.actor_type === 'staff' &&
+      row.waiter_actor_id !== actorId &&
+      !(allowUnassigned && row.waiter_actor_id === null)
+    ) {
+      throw new ForbiddenException('This table is assigned to another waiter');
+    }
+  }
+
   private async assertEditableSession(
     client: Prisma.TransactionClient,
     shopId: string,
@@ -2142,14 +3251,67 @@ export class KitchenService {
         table_id: string;
         guest_count: number;
         seats: number;
+        discount_minor: number;
+        rounding_minor: number;
       }>
     >(Prisma.sql`
-      SELECT s.id,s.table_id,s.guest_count,t.seats FROM table_sessions s
+      SELECT s.id,s.table_id,s.guest_count,t.seats,s.discount_minor,s.rounding_minor FROM table_sessions s
       JOIN dining_tables t ON t.id=s.table_id AND t.shop_id=s.shop_id
       WHERE s.shop_id=${shopId}::uuid AND s.id=${sessionId}::uuid AND s.state='open' FOR UPDATE OF s,t
     `);
     if (!rows[0]) throw new NotFoundException('Open table session not found');
     return rows[0];
+  }
+
+  private async tableSubtotal(
+    client: Prisma.TransactionClient,
+    shopId: string,
+    sessionId: string,
+  ): Promise<number> {
+    const rows = await client.$queryRaw<Array<{ total: bigint }>>(Prisma.sql`
+      SELECT coalesce(sum(round(line_total_minor*(quantity-cancelled_quantity)/quantity)::int),0) AS total
+      FROM table_bill_items WHERE shop_id=${shopId}::uuid AND session_id=${sessionId}::uuid
+    `);
+    return Number(rows[0]?.total ?? 0);
+  }
+
+  private async reconcileTableAdjustment(
+    client: Prisma.TransactionClient,
+    shopId: string,
+    sessionId: string,
+    subtotalBeforeCancellation: number,
+  ): Promise<void> {
+    const rows = await client.$queryRaw<
+      Array<{ discount_minor: number; rounding_minor: number }>
+    >(Prisma.sql`
+      SELECT discount_minor,rounding_minor FROM table_sessions
+      WHERE shop_id=${shopId}::uuid AND id=${sessionId}::uuid AND state='open' FOR UPDATE
+    `);
+    const current = rows[0];
+    if (!current) return;
+    const subtotalAfterCancellation = await this.tableSubtotal(
+      client,
+      shopId,
+      sessionId,
+    );
+    const discountMinor =
+      subtotalBeforeCancellation > 0
+        ? Math.min(
+            subtotalAfterCancellation,
+            Math.round(
+              (Number(current.discount_minor) * subtotalAfterCancellation) /
+                subtotalBeforeCancellation,
+            ),
+          )
+        : 0;
+    const roundingMinor = Math.max(
+      -99,
+      Math.min(99, Number(current.rounding_minor)),
+    );
+    await client.$executeRaw(Prisma.sql`
+      UPDATE table_sessions SET discount_minor=${discountMinor},rounding_minor=${roundingMinor},updated_at=now()
+      WHERE shop_id=${shopId}::uuid AND id=${sessionId}::uuid AND state='open'
+    `);
   }
 
   private async assertNoSplits(
@@ -2181,15 +3343,20 @@ export class KitchenService {
     `);
     const defaults: Record<
       'online' | 'pos',
-      { timing: KitchenPaymentTiming; advancePercent: number }
+      {
+        timing: KitchenPaymentTiming;
+        advancePercent: number;
+        configured: boolean;
+      }
     > = {
-      online: { timing: 'before_preparation', advancePercent: 0 },
-      pos: { timing: 'after_service', advancePercent: 0 },
+      online: { timing: 'after_service', advancePercent: 0, configured: false },
+      pos: { timing: 'after_service', advancePercent: 0, configured: false },
     };
     for (const row of rows)
       defaults[row.order_type] = {
         timing: row.timing,
         advancePercent: row.advance_percent,
+        configured: true,
       };
     return {
       policies: [

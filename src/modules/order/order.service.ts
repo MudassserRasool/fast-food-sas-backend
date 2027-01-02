@@ -45,10 +45,13 @@ import { priceCheckout } from './checkout-pricing';
 import type { CheckoutDto } from './dto/checkout.dto';
 import type { ListOrdersDto } from './dto/list-orders.dto';
 import { ShopFeatureService } from '../shop-feature/shop-feature.service';
+import { RegisterService } from '../register/register.service';
+import type { RecordOrderPaymentDto } from './dto/payment-transition.dto';
 
 interface CanonicalCheckout {
   items: CheckoutDto['items'];
   paymentMethod: PaymentMethod;
+  fulfillmentMode: 'delivery' | 'takeaway';
   paymentProofUploadId: string | null;
   phone: string;
   name: string;
@@ -85,6 +88,7 @@ export class OrderService {
     @Optional() private readonly stock?: OnlineStock,
     @Optional() private readonly pos?: PosService,
     @Optional() private readonly kitchen?: KitchenService,
+    @Optional() private readonly register?: RegisterService,
   ) {
     this.apiUrl = resolvePublicApiUrl(
       config.get<string>('PUBLIC_API_URL'),
@@ -167,6 +171,7 @@ export class OrderService {
       const canonical = await this.canonicalize(
         input,
         shop.id,
+        shop.business_model_key,
         identity,
         context,
       );
@@ -253,6 +258,7 @@ export class OrderService {
           customerPhone: canonical.phone,
           address: canonical.address,
           notes: canonical.notes,
+          fulfillmentMode: canonical.fulfillmentMode,
           paymentMethod: canonical.paymentMethod,
           paymentStatus,
           subtotalMinor,
@@ -262,8 +268,11 @@ export class OrderService {
         },
         context,
       );
+      const stockLineItems: Array<
+        (typeof lineItems)[number] & { sourceLineId: string }
+      > = [];
       for (const item of lineItems) {
-        await this.repository.createOrderItem(
+        const savedItem = await this.repository.createOrderItem(
           {
             shopId: shop.id,
             orderId: String(order.id),
@@ -276,13 +285,17 @@ export class OrderService {
           },
           context,
         );
+        stockLineItems.push({
+          ...item,
+          sourceLineId: savedItem?.id ? String(savedItem.id) : '',
+        });
       }
       if (config)
         await this.stock?.reserve(
           context.manager,
           shop.id,
           String(order.id),
-          lineItems,
+          stockLineItems,
           config,
         );
       if (!identity)
@@ -335,6 +348,10 @@ export class OrderService {
       const result = {
         orderId: String(order.id),
         orderNumber,
+        fulfillmentMode: canonical.fulfillmentMode,
+        pickupToken: null,
+        pickupBusinessDate: null,
+        pickupStatus: null,
         status: OrderStatus.Pending,
         paymentStatus,
         subtotalMinor,
@@ -392,7 +409,8 @@ export class OrderService {
       ...((order.status as OrderStatus) === OrderStatus.InProgress
         ? {
             stockParts: ((await this.stock?.parts(shopId, orderId)) ?? []).map(
-              ({ productId, itemId, name, unit, quantity }) => ({
+              ({ sourceLineId, productId, itemId, name, unit, quantity }) => ({
+                sourceLineId,
                 productId,
                 itemId,
                 name,
@@ -415,16 +433,21 @@ export class OrderService {
           shopId: string;
           orderId: string;
           payment: PaymentStatus;
+          recordedMinor: number;
           revision: number;
         }[]
       >`
-        SELECT o.shop_id AS "shopId",o.id AS "orderId",o.payment_status AS payment,o.revision
+        SELECT o.shop_id AS "shopId",o.id AS "orderId",o.payment_status AS payment,o.revision,
+          coalesce((SELECT sum(p.amount_minor) FROM order_payments p
+            WHERE p.shop_id=o.shop_id AND p.order_id=o.id),0)::int AS "recordedMinor"
         FROM online_stock h JOIN orders o ON o.id=h.order_id AND o.shop_id=h.shop_id
         WHERE h.state='held' AND h.expires_at<=now() AND o.status='pending'
         ORDER BY h.expires_at LIMIT 1 FOR UPDATE OF o,h SKIP LOCKED`;
       if (!row) return false;
       const { shopId, orderId, payment } = row;
-      const review = payment === PaymentStatus.AwaitingConfirmation;
+      const hasPartialPayment = Number(row.recordedMinor ?? 0) > 0;
+      const review =
+        payment === PaymentStatus.AwaitingConfirmation || hasPartialPayment;
       if (review || payment === PaymentStatus.Confirmed) {
         await tx.$executeRaw`UPDATE online_stock SET expires_at=NULL,review_alerted_at=CASE WHEN ${review} THEN now() END WHERE shop_id=${shopId}::uuid AND order_id=${orderId}::uuid`;
         if (!review) return true;
@@ -513,6 +536,35 @@ export class OrderService {
         throw new BadRequestException(
           'Wastage requires an accepted order being rejected',
         );
+      const kitchenEnabled =
+        this.kitchen &&
+        next === OrderStatus.InProgress &&
+        (await this.shopFeatures?.kitchenEnabled(shopId, context.manager));
+      if (kitchenEnabled && this.kitchen) {
+        const requirement = await this.kitchen.paymentRequirement(
+          shopId,
+          'online',
+          Number(order.total_minor),
+          context.manager,
+        );
+        const [paymentBalance] = await context.manager.$queryRaw<
+          Array<{ paid_minor: number }>
+        >`SELECT coalesce(sum(amount_minor),0)::int AS paid_minor
+          FROM order_payments WHERE shop_id=${shopId}::uuid AND order_id=${orderId}::uuid`;
+        const recordedMinor = Number(paymentBalance?.paid_minor ?? 0);
+        const paidMinor =
+          String(order.payment_status) === String(PaymentStatus.Confirmed) &&
+          recordedMinor === 0
+            ? Number(order.total_minor)
+            : recordedMinor;
+        if (
+          requirement.configured &&
+          paidMinor < requirement.requiredAdvanceMinor
+        )
+          throw new ConflictException(
+            'Required payment must be confirmed before preparation',
+          );
+      }
       await this.stock?.transition(
         context.manager,
         shopId,
@@ -523,18 +575,30 @@ export class OrderService {
         rejectionReason,
       );
       const fields: Record<string, unknown> = { status: next };
-      if (next === OrderStatus.InProgress) fields.accepted_at = new Date();
+      let pickupTokenEvent: Record<string, unknown> | undefined;
+      if (next === OrderStatus.InProgress) {
+        fields.accepted_at = new Date();
+        if (order.fulfillment_mode === 'takeaway' && !order.pickup_token) {
+          const pickup = await this.repository.nextPickupToken(shopId, context);
+          fields.pickup_token = pickup.token;
+          fields.pickup_business_date = pickup.businessDate;
+          fields.pickup_number = pickup.number;
+          fields.pickup_status = 'waiting';
+          pickupTokenEvent = {
+            pickupToken: pickup.token,
+            pickupBusinessDate: pickup.businessDate,
+            pickupStatus: 'waiting',
+          };
+        }
+      }
       if (next === OrderStatus.Done) fields.completed_at = new Date();
       if (next === OrderStatus.Rejected) {
         fields.rejected_at = new Date();
         fields.rejection_reason = rejectionReason!.trim();
+        if (order.pickup_token) fields.pickup_status = 'cancelled';
       }
       await this.repository.updateOrder(shopId, orderId, fields, context);
-      if (
-        this.kitchen &&
-        next === OrderStatus.InProgress &&
-        (await this.shopFeatures?.kitchenEnabled(shopId, context.manager))
-      ) {
+      if (kitchenEnabled && this.kitchen) {
         const ticket = await this.kitchen.enqueueOnlineOrder(
           shopId,
           orderId,
@@ -605,6 +669,19 @@ export class OrderService {
         },
         context,
       );
+      if (pickupTokenEvent)
+        await this.repository.audit(
+          {
+            shopId,
+            actorType: 'user',
+            actorId,
+            action: 'order.pickup_token_issued',
+            entityType: 'order',
+            entityId: orderId,
+            after: pickupTokenEvent,
+          },
+          context,
+        );
       const updated = await this.repository.getOrder(
         shopId,
         orderId,
@@ -702,6 +779,75 @@ export class OrderService {
     });
   }
 
+  async transitionPickupStatus(
+    shopId: string,
+    orderId: string,
+    pickupStatus: 'ready' | 'collected',
+    actorId: string,
+  ) {
+    return this.repository.transaction(async (context) => {
+      const order = await this.repository.getOrder(
+        shopId,
+        orderId,
+        context.manager,
+      );
+      if (!order) throw new NotFoundException('Order not found');
+      if (order.fulfillment_mode !== 'takeaway' || !order.pickup_token)
+        throw new ConflictException('This order has no pickup token');
+      const currentPickupStatus = String(order.pickup_status);
+      if (currentPickupStatus === pickupStatus)
+        return this.detailView(shopId, order, context);
+      const orderStatus = String(order.status);
+      const prepared = orderStatus === 'in_progress' || orderStatus === 'done';
+      const allowed =
+        prepared &&
+        ((currentPickupStatus === 'waiting' && pickupStatus === 'ready') ||
+          (currentPickupStatus === 'ready' && pickupStatus === 'collected'));
+      if (!allowed)
+        throw new ConflictException(
+          'Pickup status transition is not allowed for this order',
+        );
+      await this.repository.updateOrder(
+        shopId,
+        orderId,
+        { pickup_status: pickupStatus },
+        context,
+      );
+      await this.repository.audit(
+        {
+          shopId,
+          actorType: 'user',
+          actorId,
+          action: 'order.pickup_status_changed',
+          entityType: 'order',
+          entityId: orderId,
+          before: { pickupStatus: currentPickupStatus },
+          after: { pickupStatus },
+        },
+        context,
+      );
+      const updated = await this.repository.getOrder(
+        shopId,
+        orderId,
+        context.manager,
+      );
+      if (!updated) throw new NotFoundException('Order not found');
+      const toneId = await this.repository.toneForShop(shopId, context.manager);
+      context.afterCommit?.(() =>
+        this.realtime.publish('order.updated', {
+          shopId,
+          orderId,
+          status: String(updated.status),
+          paymentStatus: String(updated.payment_status),
+          revision: Number(updated.revision),
+          pickupStatus,
+          toneId,
+        }),
+      );
+      return this.detailView(shopId, updated, context);
+    });
+  }
+
   async transitionPayment(
     shopId: string,
     orderId: string,
@@ -778,6 +924,154 @@ export class OrderService {
       );
       return this.detailView(shopId, updated, context);
     });
+  }
+
+  async recordPayment(
+    shopId: string,
+    orderId: string,
+    actorId: string,
+    input: RecordOrderPaymentDto,
+  ) {
+    return this.repository.transaction(async (context) => {
+      const tx = context.manager;
+      await tx.$queryRaw`SELECT id FROM orders WHERE id=${orderId}::uuid AND shop_id=${shopId}::uuid FOR UPDATE`;
+      const order = await this.repository.getOrder(shopId, orderId, tx);
+      if (!order) throw new NotFoundException('Order not found');
+      if (['done', 'rejected'].includes(String(order.status)))
+        throw new ConflictException(
+          'Payments cannot be recorded after an order is closed',
+        );
+      const reference = input.reference.trim().replace(/\s+/g, ' ');
+      if (!reference)
+        throw new BadRequestException('A payment reference is required');
+      const [prior] = await tx.$queryRaw<
+        Array<{
+          order_id: string;
+          amount_minor: number;
+          method: string;
+          reference: string;
+          shift_id: string | null;
+        }>
+      >`
+        SELECT order_id,amount_minor,method,reference,shift_id FROM order_payments
+        WHERE shop_id=${shopId}::uuid AND idempotency_key=${input.idempotencyKey} FOR UPDATE`;
+      if (prior) {
+        if (
+          prior.order_id !== orderId ||
+          Number(prior.amount_minor) !== input.amountMinor ||
+          prior.method !== input.method ||
+          prior.reference !== reference ||
+          prior.shift_id !== (input.shiftId ?? null)
+        )
+          throw new ConflictException(
+            'Payment idempotency key was used with different details',
+          );
+        return this.paymentBalance(shopId, orderId, tx);
+      }
+      const [balance] = await tx.$queryRaw<Array<{ paid_minor: number }>>`
+        SELECT coalesce(sum(amount_minor),0)::int AS paid_minor FROM order_payments
+        WHERE shop_id=${shopId}::uuid AND order_id=${orderId}::uuid`;
+      const recordedMinor = Number(balance?.paid_minor ?? 0);
+      const paidMinor =
+        String(order.payment_status) === String(PaymentStatus.Confirmed) &&
+        recordedMinor === 0
+          ? Number(order.total_minor)
+          : recordedMinor;
+      const totalMinor = Number(order.total_minor);
+      if (input.amountMinor > totalMinor - paidMinor)
+        throw new ConflictException(
+          'Payment would exceed the remaining order balance',
+        );
+      if (input.method === 'cash' && !input.shiftId)
+        throw new BadRequestException(
+          'Cash payments require an open register shift',
+        );
+      await tx.$executeRaw`
+        INSERT INTO order_payments(shop_id,order_id,amount_minor,method,reference,idempotency_key,actor_id,shift_id)
+        VALUES(${shopId}::uuid,${orderId}::uuid,${input.amountMinor},${input.method},${reference},${input.idempotencyKey},${actorId}::uuid,${input.shiftId ?? null}::uuid)`;
+      if (input.method === 'cash') {
+        if (!this.register)
+          throw new ConflictException(
+            'Register payment service is unavailable',
+          );
+        await this.register.recordSaleCash(context, {
+          shopId,
+          shiftId: input.shiftId!,
+          actorId,
+          amountMinor: input.amountMinor,
+          sourceReference: `order-payment:${input.idempotencyKey}`,
+        });
+      }
+      const nextPaid = paidMinor + input.amountMinor;
+      if (nextPaid === totalMinor)
+        await this.repository.updateOrder(
+          shopId,
+          orderId,
+          { payment_status: PaymentStatus.Confirmed },
+          context,
+        );
+      const [actor] = await tx.$queryRaw<
+        Array<{ actor_type: 'user' | 'staff' }>
+      >`
+        SELECT actor_type FROM operational_actors WHERE id=${actorId}::uuid AND shop_id=${shopId}::uuid`;
+      if (!actor)
+        throw new ForbiddenException(
+          'Payment actor does not belong to this shop',
+        );
+      await this.repository.audit(
+        {
+          shopId,
+          actorType: actor.actor_type,
+          actorId,
+          action: 'order.payment_recorded',
+          entityType: 'order',
+          entityId: orderId,
+          after: {
+            amountMinor: input.amountMinor,
+            method: input.method,
+            reference,
+            paidMinor: nextPaid,
+            dueMinor: totalMinor - nextPaid,
+          },
+        },
+        context,
+      );
+      return {
+        orderId,
+        totalMinor,
+        paidMinor: nextPaid,
+        dueMinor: totalMinor - nextPaid,
+        paymentStatus:
+          nextPaid === totalMinor
+            ? PaymentStatus.Confirmed
+            : order.payment_status,
+      };
+    });
+  }
+
+  private async paymentBalance(
+    shopId: string,
+    orderId: string,
+    tx: import('@prisma/client').Prisma.TransactionClient,
+  ) {
+    const order = await this.repository.getOrder(shopId, orderId, tx);
+    if (!order) throw new NotFoundException('Order not found');
+    const [result] = await tx.$queryRaw<Array<{ paid_minor: number }>>`
+      SELECT coalesce(sum(amount_minor),0)::int AS paid_minor FROM order_payments
+      WHERE shop_id=${shopId}::uuid AND order_id=${orderId}::uuid`;
+    const recordedMinor = Number(result?.paid_minor ?? 0);
+    const paidMinor =
+      String(order.payment_status) === String(PaymentStatus.Confirmed) &&
+      recordedMinor === 0
+        ? Number(order.total_minor)
+        : recordedMinor;
+    return {
+      orderId,
+      totalMinor: Number(order.total_minor),
+      paidMinor,
+      dueMinor: Number(order.total_minor) - paidMinor,
+      paymentStatus: order.payment_status,
+    };
   }
 
   async attachReplacementProof(
@@ -943,6 +1237,7 @@ export class OrderService {
   private async canonicalize(
     input: CheckoutDto,
     shopId: string,
+    businessModelKey: string | null,
     identity: CustomerIdentity | undefined,
     context: TransactionContext,
   ): Promise<CanonicalCheckout> {
@@ -972,6 +1267,11 @@ export class OrderService {
       phone = normalizePhone(input.phone);
       name = input.name.trim();
     }
+    const fulfillmentMode = input.fulfillmentMode ?? 'delivery';
+    if (fulfillmentMode === 'takeaway' && businessModelKey !== 'fast_food')
+      throw new BadRequestException(
+        'Takeaway pickup is only available for Fast Food shops',
+      );
     return {
       items: input.items
         .map(({ productId, quantity, amountMinor }) => ({
@@ -981,10 +1281,12 @@ export class OrderService {
         }))
         .sort((a, b) => a.productId.localeCompare(b.productId)),
       paymentMethod: input.paymentMethod,
+      fulfillmentMode,
       paymentProofUploadId: input.paymentProofUploadId ?? null,
       phone,
       name,
-      address: input.address?.trim() || null,
+      address:
+        fulfillmentMode === 'takeaway' ? null : input.address?.trim() || null,
       notes: input.notes?.trim() || null,
       customerId,
     };
@@ -1025,8 +1327,19 @@ export class OrderService {
       orderId,
       context?.manager,
     );
+    const recordedMinor = await this.repository.paymentBalance(
+      shopId,
+      orderId,
+      context?.manager,
+    );
+    const paidMinor =
+      String(order.payment_status) === String(PaymentStatus.Confirmed)
+        ? Number(order.total_minor)
+        : recordedMinor;
     return {
       ...orderView(order),
+      paidMinor,
+      dueMinor: Math.max(0, Number(order.total_minor) - paidMinor),
       items: items.map((item) => ({
         id: item.id,
         productId: item.product_id,

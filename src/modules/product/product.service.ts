@@ -19,6 +19,7 @@ import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { PublicShopState } from '../../common/constants/shop-state';
 import { ShopFeatureService } from '../shop-feature/shop-feature.service';
+import { ComboResolver } from './combo-resolver.service';
 
 @Injectable()
 export class ProductService {
@@ -29,6 +30,7 @@ export class ProductService {
     private readonly storage: StorageService,
     @Optional() private readonly shopFeatures?: ShopFeatureService,
     @Optional() private readonly stock?: OnlineStock,
+    @Optional() private readonly combos?: ComboResolver,
   ) {}
 
   async importProduct(
@@ -113,12 +115,19 @@ export class ProductService {
       shop.id,
       result.data.map((p) => p.id),
     );
+    const combos = await this.combos?.publicCatalog(
+      shop.id,
+      result.data.map((product) => product.id),
+    );
     return {
       ...result,
       data: result.data.map((product) => {
         const item = config?.get(product.id);
         return {
           ...product,
+          ...(combos?.has(product.id)
+            ? { combo: combos.get(product.id) }
+            : {}),
           unit: item?.unit ?? 'piece',
           minimum: item?.minimum ?? 1,
           quickQuantities: item?.quickQuantities ?? [],
@@ -127,7 +136,8 @@ export class ProductService {
             product.isOutOfStock ||
             (!!item &&
               (item.isPaused ||
-                (item.available !== null && item.available < item.minimum))),
+                (item.available !== null && item.available < item.minimum))) ||
+            (combos?.has(product.id) && !combos.get(product.id)?.available),
           categoryName: categoryNames.get(product.categoryId) ?? '',
           images: images
             .filter((image) => image.productId === product.id)

@@ -136,6 +136,59 @@ export class CancelTableItemDto {
   disposition!: 'unused' | 'wasted';
 }
 
+export class RequestTableItemCancellationDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(500)
+  reason!: string;
+}
+
+export class ReviewTableItemCancellationDto {
+  @IsIn(['approved', 'rejected'])
+  status!: 'approved' | 'rejected';
+
+  @IsOptional()
+  @IsIn(['unused', 'wasted'])
+  disposition?: 'unused' | 'wasted';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  decisionReason?: string;
+}
+
+export class TableDepositDto {
+  @IsString()
+  @MinLength(8)
+  @MaxLength(100)
+  idempotencyKey!: string;
+
+  @IsIn(['cash', 'online', 'qr'])
+  method!: 'cash' | 'online' | 'qr';
+
+  @IsInt()
+  @Min(1)
+  amountMinor!: number;
+
+  @IsOptional()
+  @IsUUID()
+  shiftId?: string;
+}
+
+export class RefundTableDepositDto {
+  @IsString()
+  @MinLength(8)
+  @MaxLength(100)
+  idempotencyKey!: string;
+
+  @IsInt()
+  @Min(1)
+  amountMinor!: number;
+
+  @IsUUID()
+  shiftId!: string;
+}
+
 export class AssignWaiterDto {
   @IsOptional()
   @IsUUID()
@@ -196,6 +249,23 @@ export class CreateBillSplitsDto {
   @ValidateNested({ each: true })
   @Type(() => BillSplitShareDto)
   shares!: BillSplitShareDto[];
+}
+
+export class TableAdjustmentDto {
+  @IsInt()
+  @Min(0)
+  discountMinor!: number;
+
+  @IsInt()
+  @Min(-99)
+  @Max(99)
+  roundingMinor!: number;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(500)
+  belowCostApprovalReason?: string;
 }
 
 export class SharePaymentDto {

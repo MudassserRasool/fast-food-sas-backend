@@ -36,6 +36,8 @@ export class ReportingService {
       sourceCoverage: {
         complete: loaded.missingSources.length === 0,
         missing: loaded.missingSources,
+        pendingSupplierClaims: loaded.pendingSupplierClaims,
+        rejectedSupplierClaims: loaded.rejectedSupplierClaims,
       },
     };
   }

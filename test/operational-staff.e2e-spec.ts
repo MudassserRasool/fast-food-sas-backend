@@ -46,7 +46,7 @@ describe('Shop staff operational permissions', () => {
       [staff, shop, hashed, owner],
     );
     await db.query(
-      "INSERT INTO staff_roles(id,shop_id,role_key,name,permissions) VALUES($1,$2,'manager','Manager',ARRAY['inventory.view','inventory.adjust','pos.use','payments.collect'])",
+      "INSERT INTO staff_roles(id,shop_id,role_key,name,permissions) VALUES($1,$2,'manager_fixture','Manager fixture',ARRAY['inventory.view','inventory.adjust','pos.use','payments.collect'])",
       [role, shop],
     );
     await db.query(

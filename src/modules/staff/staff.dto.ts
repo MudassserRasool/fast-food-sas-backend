@@ -307,6 +307,16 @@ export class BreakDecisionDto {
   note?: string;
 }
 
+export class RecoverMissedBreakDto {
+  @IsDateString()
+  endedAt!: string;
+
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  reason!: string;
+}
+
 export class CreateLeaveTypeDto {
   @IsString()
   @MinLength(2)

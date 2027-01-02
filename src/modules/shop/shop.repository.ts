@@ -401,6 +401,15 @@ export class ShopRepository {
     }) as Promise<Shop | null>;
   }
 
+  async publicBusinessModelKey(businessModelId: string | null) {
+    if (!businessModelId) return null;
+    const model = await this.database.shop_models.findFirst({
+      where: { id: businessModelId },
+      select: { key: true },
+    });
+    return model?.key ?? null;
+  }
+
   async resolveDomain(customDomain: string) {
     const record = await this.database.shop_domains.findUnique({
       where: { hostname: customDomain },

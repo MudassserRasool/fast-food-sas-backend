@@ -49,6 +49,7 @@ describe('POS held bills', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     const internals = service as unknown as {
       releaseExpiredReservations: jest.Mock;
@@ -98,6 +99,7 @@ describe('POS held bills', () => {
     const service = new PosService(
       {} as never,
       repository as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,

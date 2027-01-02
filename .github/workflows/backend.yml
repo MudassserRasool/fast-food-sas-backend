@@ -18,6 +18,7 @@ jobs:
         options: --health-cmd "pg_isready -U food -d food_test" --health-interval 5s --health-timeout 3s --health-retries 10
     env:
       TEST_DATABASE_URL: postgresql://food:local-test@127.0.0.1:5434/food_test
+      POS_RUNNING_BILLS_TEST_DATABASE_URL: postgresql://food:local-test@127.0.0.1:5434/food_test_pos_running_${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -26,6 +27,9 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Create isolated running-bill integration database
+        if: matrix.script == 'test:integration'
+        run: psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE food_test_pos_running_${GITHUB_RUN_ID}"
       - run: pnpm run ${{ matrix.script }}
   production-image:
     runs-on: ubuntu-latest

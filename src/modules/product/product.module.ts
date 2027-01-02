@@ -10,6 +10,7 @@ import { ProductController } from './product.controller';
 import { ProductService } from './product.service';
 import { ProductRepository } from './product.repository';
 import { ShopFeatureModule } from '../shop-feature/shop-feature.module';
+import { ComboResolver } from './combo-resolver.service';
 
 @Module({
   imports: [
@@ -22,7 +23,7 @@ import { ShopFeatureModule } from '../shop-feature/shop-feature.module';
     InventoryModule,
   ],
   controllers: [ProductController, PublicMenuController],
-  providers: [ProductService, ProductRepository],
-  exports: [ProductService],
+  providers: [ProductService, ProductRepository, ComboResolver],
+  exports: [ProductService, ComboResolver],
 })
 export class ProductModule {}

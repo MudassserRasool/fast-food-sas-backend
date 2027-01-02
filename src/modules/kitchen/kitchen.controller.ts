@@ -29,6 +29,11 @@ import {
   DiningTableDto,
   MergeTableDto,
   OpenTableDto,
+  RequestTableItemCancellationDto,
+  ReviewTableItemCancellationDto,
+  RefundTableDepositDto,
+  TableDepositDto,
+  TableAdjustmentDto,
   SharePaymentDto,
   TicketStateDto,
   TransferTableDto,
@@ -115,6 +120,12 @@ export class KitchenController {
 export class TableController {
   constructor(private readonly kitchen: KitchenService) {}
 
+  @StaffAction('orders.create')
+  @Get('shop/waiter/menu')
+  waiterMenu(@Req() request: { user: PanelIdentity }) {
+    return this.kitchen.waiterMenu(request.user.shopId!);
+  }
+
   @StaffAction('tables.view')
   @Get('shop/tables/areas')
   areas(@Req() request: { user: PanelIdentity }) {
@@ -200,7 +211,11 @@ export class TableController {
     @Req() request: { user: PanelIdentity },
     @Param('sessionId', ParseUUIDPipe) sessionId: string,
   ) {
-    return this.kitchen.session(request.user.shopId!, sessionId);
+    return this.kitchen.session(
+      request.user.shopId!,
+      sessionId,
+      request.user.userId,
+    );
   }
 
   @StaffAction('tables.manage', 'orders.create')
@@ -230,6 +245,57 @@ export class TableController {
       request.user.shopId!,
       sessionId,
       itemId,
+      request.user.userId,
+      input,
+    );
+  }
+
+  @StaffAction('tables.manage')
+  @Post('shop/table-sessions/:sessionId/items/:itemId/cancellation-requests')
+  requestTableItemCancellation(
+    @Req() request: { user: PanelIdentity },
+    @Param('sessionId', ParseUUIDPipe) sessionId: string,
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+    @Body() input: RequestTableItemCancellationDto,
+  ) {
+    return this.kitchen.requestTableItemCancellation(
+      request.user.shopId!,
+      sessionId,
+      itemId,
+      request.user.userId,
+      input,
+    );
+  }
+
+  @StaffAction('tables.manage')
+  @Post('shop/table-sessions/:sessionId/items/:itemId/serve')
+  serveTableItem(
+    @Req() request: { user: PanelIdentity },
+    @Param('sessionId', ParseUUIDPipe) sessionId: string,
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+  ) {
+    return this.kitchen.serveTableItem(
+      request.user.shopId!,
+      sessionId,
+      itemId,
+      request.user.userId,
+    );
+  }
+
+  @Get('shop/table-cancellation-requests')
+  pendingTableItemCancellations(@Req() request: { user: PanelIdentity }) {
+    return this.kitchen.pendingTableItemCancellations(request.user.shopId!);
+  }
+
+  @Post('shop/table-cancellation-requests/:requestId/review')
+  reviewTableItemCancellation(
+    @Req() request: { user: PanelIdentity },
+    @Param('requestId', ParseUUIDPipe) requestId: string,
+    @Body() input: ReviewTableItemCancellationDto,
+  ) {
+    return this.kitchen.reviewTableItemCancellation(
+      request.user.shopId!,
+      requestId,
       request.user.userId,
       input,
     );
@@ -302,7 +368,12 @@ export class TableController {
     @Req() request: { user: PanelIdentity },
     @Param('sessionId', ParseUUIDPipe) sessionId: string,
   ) {
-    return this.kitchen.provisionalBill(request.user.shopId!, sessionId);
+    return this.kitchen.provisionalBill(
+      request.user.shopId!,
+      sessionId,
+      undefined,
+      request.user.userId,
+    );
   }
 
   @StaffAction('tables.manage')
@@ -313,6 +384,21 @@ export class TableController {
     @Body() input: CreateBillSplitsDto,
   ) {
     return this.kitchen.createSplits(
+      request.user.shopId!,
+      sessionId,
+      request.user.userId,
+      input,
+    );
+  }
+
+  @StaffAction('tables.manage', 'discount.apply')
+  @Patch('shop/table-sessions/:sessionId/adjustment')
+  adjustTableBill(
+    @Req() request: { user: PanelIdentity },
+    @Param('sessionId', ParseUUIDPipe) sessionId: string,
+    @Body() input: TableAdjustmentDto,
+  ) {
+    return this.kitchen.setTableAdjustment(
       request.user.shopId!,
       sessionId,
       request.user.userId,
@@ -332,6 +418,54 @@ export class TableController {
       request.user.shopId!,
       sessionId,
       shareId,
+      request.user.userId,
+      input,
+    );
+  }
+
+  @StaffAction('tables.manage', 'payments.collect')
+  @Post('shop/table-sessions/:sessionId/deposits')
+  tableDeposit(
+    @Req() request: { user: PanelIdentity },
+    @Param('sessionId', ParseUUIDPipe) sessionId: string,
+    @Body() input: TableDepositDto,
+  ) {
+    return this.kitchen.recordTableDeposit(
+      request.user.shopId!,
+      sessionId,
+      request.user.userId,
+      input,
+    );
+  }
+
+  @StaffAction('payments.confirm')
+  @Post('shop/table-sessions/:sessionId/deposits/:depositId/confirm')
+  confirmTableDeposit(
+    @Req() request: { user: PanelIdentity },
+    @Param('sessionId', ParseUUIDPipe) sessionId: string,
+    @Param('depositId', ParseUUIDPipe) depositId: string,
+    @Body() input: { status: 'confirmed' | 'rejected' },
+  ) {
+    return this.kitchen.confirmTableDeposit(
+      request.user.shopId!,
+      sessionId,
+      depositId,
+      request.user.userId,
+      input.status,
+    );
+  }
+
+  @Post('shop/table-sessions/:sessionId/deposits/:depositId/refunds')
+  refundTableDeposit(
+    @Req() request: { user: PanelIdentity },
+    @Param('sessionId', ParseUUIDPipe) sessionId: string,
+    @Param('depositId', ParseUUIDPipe) depositId: string,
+    @Body() input: RefundTableDepositDto,
+  ) {
+    return this.kitchen.refundTableDeposit(
+      request.user.shopId!,
+      sessionId,
+      depositId,
       request.user.userId,
       input,
     );

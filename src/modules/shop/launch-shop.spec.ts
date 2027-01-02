@@ -41,6 +41,7 @@ describe('ShopService launch domain and feature paths', () => {
     repository = {
       findById: jest.fn().mockResolvedValue(shop),
       findBySlug: jest.fn().mockResolvedValue(shop),
+      publicBusinessModelKey: jest.fn().mockResolvedValue('fast_food'),
       create: jest.fn().mockResolvedValue(shop),
       createWithShopkeeper: jest.fn().mockResolvedValue(shop),
       update: jest.fn().mockResolvedValue(shop),
@@ -283,5 +284,14 @@ describe('ShopService launch domain and feature paths', () => {
       state: PublicShopState.HideProducts,
       message: 'This storefront is currently unavailable',
     });
+  });
+
+  it('projects only the public business model key for storefront checkout eligibility', async () => {
+    await expect(service.publicBySlug('shop-1')).resolves.toMatchObject({
+      businessModelKey: 'fast_food',
+    });
+    expect(
+      jest.mocked(repository.publicBusinessModelKey).mock.calls[0],
+    ).toEqual([null]);
   });
 });

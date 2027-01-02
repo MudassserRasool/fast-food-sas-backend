@@ -2027,6 +2027,44 @@
         ]
       }
     },
+    "/api/v1/shop/staff/attendance/breaks/{id}/recover": {
+      "post": {
+        "operationId": "ShopStaffController_recoverMissedBreak",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoverMissedBreakDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Shop staff"
+        ]
+      }
+    },
     "/api/v1/shop/staff/attendance/location": {
       "get": {
         "operationId": "ShopStaffController_location",
@@ -4389,6 +4427,181 @@
         ]
       }
     },
+    "/api/v1/pos/running-bills": {
+      "get": {
+        "operationId": "PosController_runningBills",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "POS"
+        ]
+      },
+      "post": {
+        "operationId": "PosController_createRunningBill",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePosSaleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "POS"
+        ]
+      }
+    },
+    "/api/v1/pos/running-bills/{saleId}": {
+      "get": {
+        "operationId": "PosController_runningBill",
+        "parameters": [
+          {
+            "name": "saleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "POS"
+        ]
+      }
+    },
+    "/api/v1/pos/running-bills/{saleId}/settlements": {
+      "post": {
+        "operationId": "PosController_settleRunningBill",
+        "parameters": [
+          {
+            "name": "saleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettleRunningBillDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "POS"
+        ]
+      }
+    },
+    "/api/v1/pos/running-bills/{saleId}/cancel": {
+      "post": {
+        "operationId": "PosController_cancelRunningBill",
+        "parameters": [
+          {
+            "name": "saleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelRunningBillDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "POS"
+        ]
+      }
+    },
     "/api/v1/pos/sales": {
       "get": {
         "operationId": "PosController_sales",
@@ -4457,6 +4670,44 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "POS"
+        ]
+      }
+    },
+    "/api/v1/pos/sales/{saleId}/pickup-status": {
+      "patch": {
+        "operationId": "PosController_pickupStatus",
+        "parameters": [
+          {
+            "name": "saleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PickupStatusDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": ""
@@ -4659,14 +4910,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "sourceType",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -4775,6 +5018,25 @@
         ],
         "tags": [
           "Kitchen"
+        ]
+      }
+    },
+    "/api/v1/shop/waiter/menu": {
+      "get": {
+        "operationId": "TableController_waiterMenu",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
         ]
       }
     },
@@ -5096,6 +5358,145 @@
         ]
       }
     },
+    "/api/v1/shop/table-sessions/{sessionId}/items/{itemId}/cancellation-requests": {
+      "post": {
+        "operationId": "TableController_requestTableItemCancellation",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "itemId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestTableItemCancellationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/table-sessions/{sessionId}/items/{itemId}/serve": {
+      "post": {
+        "operationId": "TableController_serveTableItem",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "itemId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/table-cancellation-requests": {
+      "get": {
+        "operationId": "TableController_pendingTableItemCancellations",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/table-cancellation-requests/{requestId}/review": {
+      "post": {
+        "operationId": "TableController_reviewTableItemCancellation",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewTableItemCancellationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
     "/api/v1/shop/table-sessions/{sessionId}/waiter": {
       "patch": {
         "operationId": "TableController_assignWaiter",
@@ -5304,6 +5705,44 @@
         ]
       }
     },
+    "/api/v1/shop/table-sessions/{sessionId}/adjustment": {
+      "patch": {
+        "operationId": "TableController_adjustTableBill",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TableAdjustmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
     "/api/v1/shop/table-sessions/{sessionId}/shares/{shareId}/payments": {
       "post": {
         "operationId": "TableController_payShare",
@@ -5331,6 +5770,126 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/SharePaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/table-sessions/{sessionId}/deposits": {
+      "post": {
+        "operationId": "TableController_tableDeposit",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TableDepositDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/table-sessions/{sessionId}/deposits/{depositId}/confirm": {
+      "post": {
+        "operationId": "TableController_confirmTableDeposit",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "depositId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Tables and Waiter"
+        ]
+      }
+    },
+    "/api/v1/shop/table-sessions/{sessionId}/deposits/{depositId}/refunds": {
+      "post": {
+        "operationId": "TableController_refundTableDeposit",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "depositId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundTableDepositDto"
               }
             }
           }
@@ -7030,6 +7589,44 @@
         ]
       }
     },
+    "/api/v1/orders/{id}/pickup-status": {
+      "patch": {
+        "operationId": "OrderController_pickupStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PickupStatusDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
     "/api/v1/orders/{id}/estimate": {
       "patch": {
         "operationId": "OrderController_estimate",
@@ -7251,6 +7848,44 @@
         ],
         "responses": {
           "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/v1/orders/{id}/payments": {
+      "post": {
+        "operationId": "OrderController_recordPayment",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordOrderPaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
             "description": ""
           }
         },
@@ -8139,6 +8774,10 @@
         "type": "object",
         "properties": {}
       },
+      "RecoverMissedBreakDto": {
+        "type": "object",
+        "properties": {}
+      },
       "LocationSettingsDto": {
         "type": "object",
         "properties": {}
@@ -8751,11 +9390,42 @@
       },
       "CreatePosSaleDto": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "fulfillmentMode": {
+            "type": "string",
+            "enum": [
+              "delivery",
+              "takeaway"
+            ]
+          }
+        }
       },
       "CheckoutHeldDto": {
         "type": "object",
         "properties": {}
+      },
+      "SettleRunningBillDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CancelRunningBillDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "PickupStatusDto": {
+        "type": "object",
+        "properties": {
+          "pickupStatus": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "collected"
+            ]
+          }
+        },
+        "required": [
+          "pickupStatus"
+        ]
       },
       "ReturnPosSaleDto": {
         "type": "object",
@@ -8797,6 +9467,14 @@
         "type": "object",
         "properties": {}
       },
+      "RequestTableItemCancellationDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "ReviewTableItemCancellationDto": {
+        "type": "object",
+        "properties": {}
+      },
       "AssignWaiterDto": {
         "type": "object",
         "properties": {}
@@ -8813,7 +9491,19 @@
         "type": "object",
         "properties": {}
       },
+      "TableAdjustmentDto": {
+        "type": "object",
+        "properties": {}
+      },
       "SharePaymentDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "TableDepositDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "RefundTableDepositDto": {
         "type": "object",
         "properties": {}
       },
@@ -8940,6 +9630,40 @@
           "reason"
         ]
       },
+      "CartComboAddOnDto": {
+        "type": "object",
+        "properties": {
+          "optionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "optionId",
+          "quantity"
+        ]
+      },
+      "CartComboSelectionDto": {
+        "type": "object",
+        "properties": {
+          "sizeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "addOns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CartComboAddOnDto"
+            }
+          }
+        },
+        "required": [
+          "addOns"
+        ]
+      },
       "CartItemDto": {
         "type": "object",
         "properties": {
@@ -8966,6 +9690,9 @@
           },
           "unavailable": {
             "type": "boolean"
+          },
+          "combo": {
+            "$ref": "#/components/schemas/CartComboSelectionDto"
           }
         },
         "required": [
@@ -9044,6 +9771,14 @@
               "online",
               "cod"
             ]
+          },
+          "fulfillmentMode": {
+            "type": "string",
+            "enum": [
+              "delivery",
+              "takeaway"
+            ],
+            "default": "delivery"
           },
           "paymentProofUploadId": {
             "type": "string",
@@ -9155,6 +9890,10 @@
         "required": [
           "action"
         ]
+      },
+      "RecordOrderPaymentDto": {
+        "type": "object",
+        "properties": {}
       }
     }
   }

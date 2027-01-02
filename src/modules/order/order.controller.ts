@@ -42,8 +42,10 @@ import { OrderTransitionDto } from './dto/order-transition.dto';
 import {
   AttachPaymentProofDto,
   PaymentTransitionDto,
+  RecordOrderPaymentDto,
 } from './dto/payment-transition.dto';
 import { UploadPaymentProofDto } from './dto/upload-payment-proof.dto';
+import { PickupStatusDto } from './dto/pickup-status.dto';
 
 @ApiTags('Orders')
 @Controller()
@@ -164,6 +166,25 @@ export class OrderController {
   }
 
   @StaffAction('orders.manage')
+  @Patch('orders/:id/pickup-status')
+  @UseGuards(OperationalGuard, TenantGuard, FeatureGuard)
+  @RequiresFeature('onlineOrders')
+  @Roles(Role.Shopkeeper)
+  @ApiBearerAuth()
+  pickupStatus(
+    @Req() request: { user: PanelIdentity },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: PickupStatusDto,
+  ) {
+    return this.orders.transitionPickupStatus(
+      request.user.shopId!,
+      id,
+      input.pickupStatus,
+      request.user.userId,
+    );
+  }
+
+  @StaffAction('orders.manage')
   @Patch('orders/:id/estimate')
   @UseGuards(OperationalGuard, TenantGuard, FeatureGuard)
   @RequiresFeature('onlineOrders')
@@ -242,5 +263,24 @@ export class OrderController {
     @Query() query: ListOrdersDto,
   ) {
     return this.orders.customerOrders(request.user, query.page, query.limit);
+  }
+
+  @StaffAction('payments.confirm')
+  @Post('orders/:id/payments')
+  @UseGuards(OperationalGuard, TenantGuard, FeatureGuard)
+  @RequiresFeature('onlineOrders')
+  @Roles(Role.Shopkeeper)
+  @ApiBearerAuth()
+  recordPayment(
+    @Req() request: { user: PanelIdentity },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: RecordOrderPaymentDto,
+  ) {
+    return this.orders.recordPayment(
+      request.user.shopId!,
+      id,
+      request.user.userId,
+      input,
+    );
   }
 }

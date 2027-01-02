@@ -13,6 +13,7 @@ import {
 } from '../src/modules/inventory/stock-ledger';
 import { testDatabaseUrl } from './test-database';
 import { resetTestDatabase } from './reset-database';
+import { SchedulerService } from '../src/core/scheduler/scheduler.service';
 
 describe('Inventory ledger against PostgreSQL', () => {
   const url = testDatabaseUrl();
@@ -235,6 +236,220 @@ describe('Inventory ledger against PostgreSQL', () => {
     ).toMatchObject({ data: [], meta: { total: 0 } });
   });
 
+  it('honors model and shop shortage policy overrides without bypassing protected reservations', async () => {
+    const modelRows = await db.query<{ id: string }[]>(
+      "SELECT id FROM shop_models WHERE key='kiryana'",
+    );
+    await db.query('UPDATE shop_models SET allow_shortage=true WHERE id=$1', [
+      modelRows[0].id,
+    ]);
+    await db.query(
+      'UPDATE shops SET business_model_id=$1,allow_shortage=NULL WHERE id=$2',
+      [modelRows[0].id, shopId],
+    );
+    const product = await item();
+    const actorId = randomUUID();
+    await db.query(
+      "INSERT INTO users(id,email,password_hash,role,shop_id) VALUES($1,$2,'fixture','shopkeeper',$3)",
+      [actorId, `${actorId}@shortage-policy.fixture.invalid`, shopId],
+    );
+    await post(product, 'opening', 1, { totalMinor: 80 });
+    await post(product, 'reserve', 1);
+    await expect(
+      post(product, 'sale', 1, {
+        actorId,
+        shortageReason: 'Model permits shortage',
+      }),
+    ).rejects.toThrow('Insufficient available stock');
+    await post(product, 'release', 1);
+    expect(
+      (
+        await post(product, 'sale', 2, {
+          actorId,
+          shortageReason: 'Model permits shortage',
+        })
+      ).costMinor,
+    ).toBe(160);
+
+    await db.query('UPDATE shops SET allow_shortage=false WHERE id=$1', [
+      shopId,
+    ]);
+    await expect(
+      post(product, 'sale', 1, {
+        actorId,
+        shortageReason: 'Shop override blocks it',
+      }),
+    ).rejects.toThrow('enabled policy');
+    await db.query('UPDATE shops SET allow_shortage=true WHERE id=$1', [
+      shopId,
+    ]);
+    expect(
+      (
+        await post(product, 'sale', 1, {
+          actorId,
+          shortageReason: 'Shop override permits it',
+        })
+      ).costMinor,
+    ).toBe(80);
+  });
+
+  it('preserves zero availability through daily reset, pauses, release, and restock', async () => {
+    const online = new OnlineStock(prisma, ledger);
+    const product = await item();
+    const zero = (await online.config(shopId, [product])).get(product);
+    expect(zero).toMatchObject({ available: 0, isPaused: false });
+    await db.query(
+      "UPDATE inventory_items SET paused_until=now()+interval '1 hour' WHERE product_id=$1",
+      [product],
+    );
+    await db.query('UPDATE products SET is_out_of_stock=true WHERE id=$1', [
+      product,
+    ]);
+    const scheduler = new SchedulerService(
+      { get: jest.fn().mockReturnValue('false') } as never,
+      prisma,
+      null as never,
+      { scheduledDomains: jest.fn().mockResolvedValue([]) } as never,
+    );
+    await (
+      scheduler as unknown as {
+        resetOutOfStockForNewKarachiDay: () => Promise<void>;
+      }
+    ).resetOutOfStockForNewKarachiDay();
+    expect(
+      await db.query('SELECT is_out_of_stock FROM products WHERE id=$1', [
+        product,
+      ]),
+    ).toEqual([{ is_out_of_stock: false }]);
+    expect((await online.config(shopId, [product])).get(product)).toMatchObject(
+      {
+        available: 0,
+        isPaused: true,
+      },
+    );
+    expect(
+      (await online.config(shopId, [product])).get(product)?.isPaused,
+    ).toBe(true);
+    await db.query(
+      "UPDATE inventory_items SET paused_until=now()-interval '1 second' WHERE product_id=$1",
+      [product],
+    );
+    expect(
+      (await online.config(shopId, [product])).get(product)?.isPaused,
+    ).toBe(false);
+    await db.query(
+      'UPDATE inventory_items SET paused_indefinitely=true WHERE product_id=$1',
+      [product],
+    );
+    expect(
+      (await online.config(shopId, [product])).get(product)?.isPaused,
+    ).toBe(true);
+    await db.query(
+      'UPDATE inventory_items SET paused_indefinitely=false WHERE product_id=$1',
+      [product],
+    );
+    await post(product, 'purchase', 2, { totalMinor: 200 });
+
+    const orderId = randomUUID();
+    await db.query(
+      "INSERT INTO orders(id,shop_id,order_number,customer_name,customer_phone,payment_method,subtotal_minor,total_minor,estimated_minutes_auto,estimated_minutes_effective) VALUES($1,$2,$3,'Test','+12025550100','cod',200,200,10,10)",
+      [orderId, shopId, orderId],
+    );
+    const config = await online.config(shopId, [product]);
+    await prisma.$transaction((tx) =>
+      online.reserve(
+        tx,
+        shopId,
+        orderId,
+        [
+          {
+            sourceLineId: orderId,
+            product: { id: product, price_minor: 100 },
+            quantity: 2,
+            lineTotalMinor: 200,
+          },
+        ],
+        config,
+      ),
+    );
+    expect(
+      (await online.config(shopId, [product])).get(product)?.available,
+    ).toBe(0);
+    await prisma.$transaction((tx) =>
+      online.transition(tx, shopId, orderId, 'rejected', null),
+    );
+    expect(
+      (await online.config(shopId, [product])).get(product)?.available,
+    ).toBe(2);
+    await post(product, 'purchase', 1, { totalMinor: 130 });
+    expect(
+      (await online.config(shopId, [product])).get(product)?.available,
+    ).toBe(3);
+
+    const dish = await item();
+    const ingredient = await item();
+    await db.query(
+      "UPDATE inventory_items SET cost_mode='recipe' WHERE product_id=$1",
+      [dish],
+    );
+    await db.query(
+      'INSERT INTO inventory_recipes(shop_id,product_id,ingredient_id,quantity) VALUES($1,$2,$3,3)',
+      [shopId, dish, ingredient],
+    );
+    expect((await online.config(shopId, [dish])).get(dish)?.available).toBe(0);
+  });
+
+  it('enforces barcode and PLU uniqueness within a shop while allowing identical identifiers in another shop', async () => {
+    const service = new InventoryService(prisma, ledger);
+    const first = await item();
+    const otherShopId = randomUUID();
+    const otherCategoryId = randomUUID();
+    const otherProductId = randomUUID();
+    await db.query(
+      "INSERT INTO shops(id,slug,name,owner_name) VALUES($1,$2,'Other inventory shop','Owner')",
+      [otherShopId, `inventory-other-${otherShopId}`],
+    );
+    await db.query(
+      "INSERT INTO categories(id,shop_id,name) VALUES($1,$2,'Other inventory')",
+      [otherCategoryId, otherShopId],
+    );
+    await db.query(
+      "INSERT INTO products(id,shop_id,category_id,name,price_minor,prep_time_minutes) VALUES($1,$2,$3,'Other item',100,0)",
+      [otherProductId, otherShopId, otherCategoryId],
+    );
+    const input = {
+      barcode: 'SHOP-SCOPED-BARCODE',
+      plu: '4455',
+      unit: 'piece' as const,
+      kind: 'finished' as const,
+      minimum: 1,
+      quickQuantities: [1],
+      onlineEnabled: true,
+      posEnabled: true,
+      posPriceMinor: 100,
+      costMode: 'automatic',
+      manualCostMinor: null,
+      pausedUntil: null,
+      pausedIndefinitely: false,
+      packs: [],
+      ingredients: [],
+    };
+    await service.save(shopId, first, input);
+    await service.save(otherShopId, otherProductId, input);
+
+    const duplicateBarcode = await item();
+    await expect(
+      service.save(shopId, duplicateBarcode, { ...input, plu: '4456' }),
+    ).rejects.toThrow('already in use');
+    const duplicatePlu = await item();
+    await expect(
+      service.save(shopId, duplicatePlu, {
+        ...input,
+        barcode: 'UNIQUE-BARCODE',
+      }),
+    ).rejects.toThrow('already in use');
+  });
+
   it.each(['acceptance', 'completion'])(
     'reserves shared ingredients and handles rejection after %s policy',
     async (point) => {
@@ -268,6 +483,7 @@ describe('Inventory ledger against PostgreSQL', () => {
           orderId,
           [
             {
+              sourceLineId: orderId,
               product: { id: dish, price_minor: 100 },
               quantity: 2,
               lineTotalMinor: 200,
@@ -293,13 +509,23 @@ describe('Inventory ledger against PostgreSQL', () => {
       await expect(
         prisma.$transaction((tx) =>
           stock.transition(tx, shopId, orderId, 'rejected', null, [
-            { productId: dish, itemId: ingredient, quantity: 7 },
+            {
+              sourceLineId: orderId,
+              productId: dish,
+              itemId: ingredient,
+              quantity: 7,
+            },
           ]),
         ),
       ).rejects.toThrow('exceeds');
       await prisma.$transaction((tx) =>
         stock.transition(tx, shopId, orderId, 'rejected', null, [
-          { productId: dish, itemId: ingredient, quantity: 2 },
+          {
+            sourceLineId: orderId,
+            productId: dish,
+            itemId: ingredient,
+            quantity: 2,
+          },
         ]),
       );
       expect(await balance()).toEqual([
@@ -350,6 +576,7 @@ describe('Inventory ledger against PostgreSQL', () => {
           orderId,
           [
             {
+              sourceLineId: orderId,
               product: { id: product, price_minor: 100 },
               quantity: 2,
               lineTotalMinor: 200,

@@ -697,10 +697,13 @@ export class KhataService {
           input.side === 'debit' ? input.amountMinor : -input.amountMinor,
           input.side === 'debit' ? input.amountMinor : 0,
           input.side === 'credit' ? input.amountMinor : 0,
+          undefined,
+          'opening_balance_changed',
         );
         return account.id;
       },
     );
+    this.realtime?.requestShopReload(shopId);
     return this.getCustomer(shopId, canonicalId);
   }
 
@@ -1229,22 +1232,24 @@ export class KhataService {
     },
   ) {
     const reason = requiredText(input.reason, 'Invalidation reason', 160);
-    const result = await context.manager.$executeRaw`
+    const rows = await context.manager.$queryRaw<Array<{ id: string }>>`
       UPDATE khata_credit_approvals SET status = 'expired', invalidated_at = now(),
         invalidation_reason = ${reason}, updated_at = now()
       WHERE shop_id = ${input.shopId}::uuid AND customer_id = ${input.customerId}::uuid
-        AND invoice_ref = ${input.invoiceRef} AND status IN ('pending', 'approved')`;
-    if (input.actorId && Number(result) > 0)
-      await this.writeAudit(context.manager, {
-        shopId: input.shopId,
-        actorId: input.actorId,
-        actorType: input.actorType,
-        action: 'invalidated',
-        entityType: 'khata_credit_approval',
-        entityId: input.invoiceRef,
-        after: { reason },
-      });
-    return Number(result);
+        AND invoice_ref = ${input.invoiceRef} AND status IN ('pending', 'approved')
+      RETURNING id`;
+    if (input.actorId)
+      for (const row of rows)
+        await this.writeAudit(context.manager, {
+          shopId: input.shopId,
+          actorId: input.actorId,
+          actorType: input.actorType,
+          action: 'invalidated',
+          entityType: 'khata_credit_approval',
+          entityId: row.id,
+          after: { reason },
+        });
+    return rows.length;
   }
 
   private async approvalExpiry(tx: SqlClient, shopId: string) {
@@ -1311,63 +1316,65 @@ export class KhataService {
       );
     const creditAmountMinor = sale.totalMinor - sale.collectedMinor;
     const saleFingerprint = creditSaleFingerprint({ ...sale, invoiceRef });
-    return runWithTransaction(this.database, async ({ manager }) => {
-      const account = await this.accountForWrite(manager, shopId, customerId);
-      const position = creditPosition({
-        outstandingMinor: minor(account.outstanding_minor),
-        advanceMinor: minor(account.advance_minor),
-        creditLimitMinor: minor(account.credit_limit_minor),
-        creditAmountMinor,
-        applyAdvance: sale.applyAdvance !== false,
-      });
-      if (!position.overLimitMinor)
-        throw new BadRequestException(
-          'This sale is within the current credit limit',
-        );
-      const existing = await manager.$queryRaw<
-        Array<{
-          id: string;
-          sale_fingerprint: string;
-          ledger_version: bigint;
-          expires_at: Date;
-          status: string;
-        }>
-      >`
+    const result = await runWithTransaction(
+      this.database,
+      async ({ manager }) => {
+        const account = await this.accountForWrite(manager, shopId, customerId);
+        const position = creditPosition({
+          outstandingMinor: minor(account.outstanding_minor),
+          advanceMinor: minor(account.advance_minor),
+          creditLimitMinor: minor(account.credit_limit_minor),
+          creditAmountMinor,
+          applyAdvance: sale.applyAdvance !== false,
+        });
+        if (!position.overLimitMinor)
+          throw new BadRequestException(
+            'This sale is within the current credit limit',
+          );
+        const existing = await manager.$queryRaw<
+          Array<{
+            id: string;
+            sale_fingerprint: string;
+            ledger_version: bigint;
+            expires_at: Date;
+            status: string;
+          }>
+        >`
         SELECT id, sale_fingerprint, ledger_version, expires_at, status
         FROM khata_credit_approvals
         WHERE shop_id = ${shopId}::uuid AND invoice_ref = ${invoiceRef}
           AND status IN ('pending', 'approved') FOR UPDATE`;
-      if (existing[0]) {
-        const row = existing[0];
-        if (
-          row.sale_fingerprint === saleFingerprint &&
-          minor(row.ledger_version) === minor(account.ledger_version) &&
-          row.expires_at > new Date()
-        )
-          return {
-            id: row.id,
-            customerId: account.id,
-            invoiceRef,
-            saleFingerprint,
-            creditAmountMinor,
-            overLimitMinor: position.overLimitMinor,
-            ledgerVersion: minor(account.ledger_version),
-            expiresAt: row.expires_at,
-            status: row.status,
-          };
-        const invalidationReason =
-          row.expires_at <= new Date()
-            ? 'business_day_ended'
-            : row.sale_fingerprint !== saleFingerprint
-              ? 'bill_changed'
-              : 'ledger_changed';
-        await manager.$executeRaw`
+        if (existing[0]) {
+          const row = existing[0];
+          if (
+            row.sale_fingerprint === saleFingerprint &&
+            minor(row.ledger_version) === minor(account.ledger_version) &&
+            row.expires_at > new Date()
+          )
+            return {
+              id: row.id,
+              customerId: account.id,
+              invoiceRef,
+              saleFingerprint,
+              creditAmountMinor,
+              overLimitMinor: position.overLimitMinor,
+              ledgerVersion: minor(account.ledger_version),
+              expiresAt: row.expires_at,
+              status: row.status,
+            };
+          const invalidationReason =
+            row.expires_at <= new Date()
+              ? 'business_day_ended'
+              : row.sale_fingerprint !== saleFingerprint
+                ? 'bill_changed'
+                : 'ledger_changed';
+          await manager.$executeRaw`
           UPDATE khata_credit_approvals SET status = 'expired', invalidated_at = now(),
             invalidation_reason = ${invalidationReason}, updated_at = now()
           WHERE id = ${row.id}::uuid`;
-      }
-      const expiresAt = await this.approvalExpiry(manager, shopId);
-      const rows = await manager.$queryRaw<Array<{ id: string }>>`
+        }
+        const expiresAt = await this.approvalExpiry(manager, shopId);
+        const rows = await manager.$queryRaw<Array<{ id: string }>>`
         INSERT INTO khata_credit_approvals
           (shop_id, customer_id, invoice_ref, sale_fingerprint, credit_amount_minor,
            over_limit_minor, reason, ledger_version, requested_by, expires_at)
@@ -1376,33 +1383,36 @@ export class KhataService {
           ${actorId}::uuid, ${expiresAt})
         RETURNING id
       `;
-      await this.writeAudit(manager, {
-        shopId,
-        actorId,
-        actorType,
-        action: 'requested',
-        entityType: 'khata_credit_approval',
-        entityId: rows[0].id,
-        after: {
+        await this.writeAudit(manager, {
+          shopId,
+          actorId,
+          actorType,
+          action: 'requested',
+          entityType: 'khata_credit_approval',
+          entityId: rows[0].id,
+          after: {
+            customerId: account.id,
+            invoiceRef,
+            saleFingerprint,
+            creditAmountMinor,
+            overLimitMinor: position.overLimitMinor,
+          },
+        });
+        return {
+          id: rows[0].id,
           customerId: account.id,
           invoiceRef,
           saleFingerprint,
           creditAmountMinor,
           overLimitMinor: position.overLimitMinor,
-        },
-      });
-      return {
-        id: rows[0].id,
-        customerId: account.id,
-        invoiceRef,
-        saleFingerprint,
-        creditAmountMinor,
-        overLimitMinor: position.overLimitMinor,
-        ledgerVersion: minor(account.ledger_version),
-        expiresAt,
-        status: 'pending',
-      };
-    });
+          ledgerVersion: minor(account.ledger_version),
+          expiresAt,
+          status: 'pending',
+        };
+      },
+    );
+    this.realtime?.requestShopReload(shopId);
+    return result;
   }
 
   async decideCreditApproval(
@@ -1852,12 +1862,6 @@ export class KhataService {
     actorType: ActorType = 'user',
   ) {
     const reason = requiredText(reasonText, 'Return reason');
-    if (!items.length)
-      throw new BadRequestException(
-        'Select at least one invoice item to return',
-      );
-    if (new Set(items.map((item) => item.invoiceItemId)).size !== items.length)
-      throw new BadRequestException('Return item IDs must be unique');
     return runWithTransaction(this.database, async ({ manager }) => {
       const invoiceRows = await manager.$queryRaw<
         Array<{
@@ -1883,6 +1887,14 @@ export class KhataService {
         throw new ConflictException(
           'POS invoices must be returned from the POS sale workflow',
         );
+      if (!items.length)
+        throw new BadRequestException(
+          'Select at least one invoice item to return',
+        );
+      if (
+        new Set(items.map((item) => item.invoiceItemId)).size !== items.length
+      )
+        throw new BadRequestException('Return item IDs must be unique');
       const account = await this.accountForWrite(
         manager,
         shopId,

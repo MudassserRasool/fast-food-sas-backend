@@ -39,6 +39,31 @@ interface ReturnRow {
   cost_reversal_minor: DbAmount | null;
   cost_mode: string;
   restock: boolean;
+  disposition: 'resellable' | 'supplier_claim' | 'wastage';
+}
+
+export interface PendingSupplierClaim {
+  saleReturnId: string;
+  saleReturnLineId: string;
+  productName: string;
+  claimValueMinor: number;
+  supplierReturnStatus: string;
+}
+
+export interface RejectedSupplierClaim {
+  saleReturnId: string;
+  saleReturnLineId: string;
+  productName: string;
+  rejectedValueMinor: number;
+}
+
+interface PendingSupplierClaimRow {
+  sale_return_id: string;
+  sale_return_line_id: string;
+  product_name: string;
+  claim_value_minor: DbAmount;
+  supplier_return_status: string | null;
+  rejected_value_minor: DbAmount;
 }
 
 interface KhataReturnRow {
@@ -68,6 +93,12 @@ interface CostAdjustmentRow {
   movement_id: string;
   occurred_at: Date;
   additional_cogs_minor: DbAmount;
+}
+
+interface SupplierClaimLossRow {
+  movement_id: string;
+  occurred_at: Date;
+  amount_minor: DbAmount;
 }
 
 interface ExpenseRow {
@@ -110,6 +141,8 @@ interface CutoffRow {
 export interface LoadedDailyReport {
   input: DailyReportProjectionInput;
   missingSources: string[];
+  pendingSupplierClaims: PendingSupplierClaim[];
+  rejectedSupplierClaims: RejectedSupplierClaim[];
 }
 
 function safeInteger(value: DbAmount, label: string): number {
@@ -206,13 +239,15 @@ export class ReportingRepository {
           cashRows,
           shiftRows,
           handoverRows,
+          pendingSupplierClaimRows,
+          supplierClaimLossRows,
         ] = await Promise.all([
           tx.$queryRaw<SaleRow[]>`
             WITH sale_times AS (
               SELECT s.id,s.shop_id,s.channel,s.source_order_id,s.created_at,
-                COALESCE(o.completed_at, checkout.first_checkout_tender_at) AS completion_event_at,
-                COALESCE(o.completed_at, checkout.first_checkout_tender_at, s.created_at) AS completed_at,
-                (o.completed_at IS NOT NULL OR checkout.first_checkout_tender_at IS NOT NULL) AS has_completion_event
+                COALESCE(o.completed_at,s.settled_at,checkout.first_checkout_tender_at) AS completion_event_at,
+                COALESCE(o.completed_at,s.settled_at,checkout.first_checkout_tender_at,s.created_at) AS completed_at,
+                (o.completed_at IS NOT NULL OR s.settled_at IS NOT NULL OR checkout.first_checkout_tender_at IS NOT NULL) AS has_completion_event
               FROM sales s
               LEFT JOIN orders o ON o.id=s.source_order_id AND o.shop_id=s.shop_id
               LEFT JOIN LATERAL (
@@ -235,7 +270,7 @@ export class ReportingRepository {
           tx.$queryRaw<ReturnRow[]>`
             SELECT r.id AS return_id,r.sale_id,r.created_at AS returned_at,l.sale_line_id,
               sl.product_id,sl.product_name,sl.unit,l.quantity,l.net_amount_minor AS revenue_reversal_minor,
-              l.cost_amount_minor AS cost_reversal_minor,sl.cost_mode,l.restock
+              l.cost_amount_minor AS cost_reversal_minor,sl.cost_mode,l.restock,l.disposition
             FROM sale_returns r
             JOIN sale_return_lines l ON l.shop_id=r.shop_id AND l.return_id=r.id AND l.sale_id=r.sale_id
             JOIN sale_lines sl ON sl.shop_id=l.shop_id AND sl.sale_id=l.sale_id AND sl.id=l.sale_line_id
@@ -295,6 +330,19 @@ export class ReportingRepository {
               FROM table_bill_items
               WHERE shop_id=${shopId}::uuid AND cancel_disposition='wasted'
                 AND cost_minor_snapshot IS NOT NULL AND cancelled_at >= ${gte} AND cancelled_at < ${lt}
+                AND NOT EXISTS (
+                  SELECT 1
+                  FROM table_stock_components component
+                  JOIN stock_movements movement
+                    ON movement.shop_id=component.shop_id
+                    AND movement.id=component.reversal_movement_id
+                    AND movement.kind='waste'
+                  WHERE component.shop_id=table_bill_items.shop_id
+                    AND component.session_id=table_bill_items.session_id
+                    AND component.round_key=table_bill_items.round_key
+                    AND component.source_product_id=table_bill_items.product_id
+                    AND component.state='wasted'
+                )
             ) wastage ORDER BY occurred_at,movement_id
           `,
           tx.$queryRaw<CostAdjustmentRow[]>`
@@ -335,6 +383,40 @@ export class ReportingRepository {
             FROM cash_handovers
             WHERE shop_id=${shopId}::uuid AND created_at >= ${gte} AND created_at < ${lt}
             ORDER BY created_at,id
+          `,
+          tx.$queryRaw<PendingSupplierClaimRow[]>`
+            SELECT r.id AS sale_return_id,l.id AS sale_return_line_id,sl.product_name,
+              COALESCE(srl.claim_cost_minor,l.cost_amount_minor)::bigint AS claim_value_minor,
+              sr.status AS supplier_return_status,
+              COALESCE((SELECT SUM(settlement.amount_minor)
+                FROM supplier_return_settlements settlement
+                WHERE settlement.shop_id=l.shop_id AND settlement.line_id=srl.id
+                  AND settlement.kind='rejected'),0)::bigint AS rejected_value_minor
+            FROM sale_returns r
+            JOIN sale_return_lines l ON l.shop_id=r.shop_id AND l.return_id=r.id
+            JOIN sale_lines sl ON sl.shop_id=l.shop_id AND sl.id=l.sale_line_id
+            LEFT JOIN supplier_return_lines srl
+              ON srl.shop_id=l.shop_id AND srl.sale_return_line_id=l.id
+            LEFT JOIN supplier_returns sr
+              ON sr.shop_id=srl.shop_id AND sr.id=srl.return_id
+            WHERE r.shop_id=${shopId}::uuid AND l.disposition='supplier_claim'
+              AND r.created_at >= ${gte} AND r.created_at < ${lt}
+            ORDER BY r.created_at,r.id,l.id
+          `,
+          tx.$queryRaw<SupplierClaimLossRow[]>`
+            SELECT settlement.id AS movement_id,settlement.created_at AS occurred_at,
+              settlement.amount_minor
+            FROM supplier_return_settlements settlement
+            JOIN supplier_return_lines supplier_line
+              ON supplier_line.shop_id=settlement.shop_id
+              AND supplier_line.id=settlement.line_id
+            JOIN sale_return_lines sale_line
+              ON sale_line.shop_id=supplier_line.shop_id
+              AND sale_line.id=supplier_line.sale_return_line_id
+            WHERE settlement.shop_id=${shopId}::uuid AND settlement.kind='rejected'
+              AND sale_line.disposition='supplier_claim'
+              AND settlement.created_at >= ${gte} AND settlement.created_at < ${lt}
+            ORDER BY settlement.created_at,settlement.id
           `,
         ]);
 
@@ -388,7 +470,7 @@ export class ReportingRepository {
             costReversalMinor:
               row.cost_reversal_minor === null
                 ? null
-                : row.restock
+                : row.disposition === 'resellable' && row.restock
                   ? safeInteger(row.cost_reversal_minor, 'Return cost')
                   : 0,
           });
@@ -499,14 +581,24 @@ export class ReportingRepository {
               costBasis: 'weighted' as const,
               costMinor: safeInteger(row.cost_minor, 'Wastage cost'),
             })),
-            costAdjustments: costAdjustmentRows.map((row) => ({
-              movementId: row.movement_id,
-              occurredAt: row.occurred_at,
-              additionalCogsMinor: safeInteger(
-                row.additional_cogs_minor,
-                'Additional COGS adjustment',
-              ),
-            })),
+            costAdjustments: [
+              ...costAdjustmentRows.map((row) => ({
+                movementId: row.movement_id,
+                occurredAt: row.occurred_at,
+                additionalCogsMinor: safeInteger(
+                  row.additional_cogs_minor,
+                  'Additional COGS adjustment',
+                ),
+              })),
+              ...supplierClaimLossRows.map((row) => ({
+                movementId: `supplier-rejected-claim:${row.movement_id}`,
+                occurredAt: row.occurred_at,
+                additionalCogsMinor: safeInteger(
+                  row.amount_minor,
+                  'Rejected supplier claim loss',
+                ),
+              })),
+            ],
             expenses,
             cashMovements: cashRows.map((row) => {
               const amount = safeInteger(row.amount_minor, 'Cash movement');
@@ -549,6 +641,34 @@ export class ReportingRepository {
             })),
           },
           missingSources,
+          pendingSupplierClaims: pendingSupplierClaimRows
+            .filter(
+              (row) =>
+                row.supplier_return_status === null ||
+                row.supplier_return_status !== 'settled',
+            )
+            .map((row) => ({
+              saleReturnId: row.sale_return_id,
+              saleReturnLineId: row.sale_return_line_id,
+              productName: row.product_name,
+              claimValueMinor: safeInteger(
+                row.claim_value_minor,
+                'Pending supplier claim value',
+              ),
+              supplierReturnStatus:
+                row.supplier_return_status ?? 'awaiting_supplier_intake',
+            })),
+          rejectedSupplierClaims: pendingSupplierClaimRows
+            .filter((row) => Number(row.rejected_value_minor) > 0)
+            .map((row) => ({
+              saleReturnId: row.sale_return_id,
+              saleReturnLineId: row.sale_return_line_id,
+              productName: row.product_name,
+              rejectedValueMinor: safeInteger(
+                row.rejected_value_minor,
+                'Rejected supplier claim value',
+              ),
+            })),
         };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },

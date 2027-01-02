@@ -6,6 +6,7 @@ import {
   IsArray,
   IsEnum,
   IsInt,
+  IsIn,
   IsOptional,
   IsString,
   IsUUID,
@@ -53,6 +54,11 @@ export class CheckoutDto {
   @ApiProperty({ enum: PaymentMethod })
   @IsEnum(PaymentMethod)
   paymentMethod!: PaymentMethod;
+
+  @ApiPropertyOptional({ enum: ['delivery', 'takeaway'], default: 'delivery' })
+  @IsOptional()
+  @IsIn(['delivery', 'takeaway'])
+  fulfillmentMode?: 'delivery' | 'takeaway';
 
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()

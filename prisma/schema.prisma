@@ -196,6 +196,11 @@ model orders {
   customer_phone              String
   address                     String?
   notes                       String?
+  fulfillment_mode            String                @default("delivery")
+  pickup_token                String?
+  pickup_business_date        DateTime?             @db.Date
+  pickup_number               Int?
+  pickup_status                String?
   payment_method              String
   payment_status              String                @default("unpaid")
   status                      String                @default("pending")
@@ -223,6 +228,8 @@ model orders {
 
   @@unique([id, shop_id])
   @@unique([shop_id, order_number])
+  @@unique([shop_id, pickup_token], map: "orders_pickup_token")
+  @@unique([shop_id, pickup_business_date, pickup_number], map: "orders_pickup_number")
   @@index([created_at], map: "orders_created")
   @@index([shop_id, customer_id, created_at], map: "orders_customer")
   @@index([shop_id, created_at(sort: Desc), id(sort: Desc)], map: "orders_shop_created")
@@ -388,6 +395,7 @@ model shops {
   order_counters         order_counters?
   order_items            order_items[]
   orders                 orders[]
+  pickup_token_counters  pickup_token_counters[]
   otp_requests           otp_requests[]
   product_images         product_images[]
   products               products[]
@@ -398,6 +406,16 @@ model shops {
   customer_carts         customer_carts[]
   businessModel          shop_models?          @relation(fields: [businessModelId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   featureOverrides       shop_feature_overrides[]
+}
+
+model pickup_token_counters {
+  shop_id       String   @db.Uuid
+  business_date DateTime @db.Date
+  last_number   Int
+  updated_at    DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  shops         shops    @relation(fields: [shop_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([shop_id, business_date])
 }
 
 model shop_models {

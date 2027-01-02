@@ -15,8 +15,10 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   Req,
+  Optional,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -30,6 +32,8 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { TenantGuard } from '../../common/guards/tenant.guard';
 import type { PanelIdentity } from '../auth/auth.service';
+import { ComboResolver } from './combo-resolver.service';
+import { ProductComboDto } from './dto/product-combo.dto';
 
 @ApiTags('Products')
 @ApiBearerAuth()
@@ -37,7 +41,10 @@ import type { PanelIdentity } from '../auth/auth.service';
 @Roles(Role.Shopkeeper)
 @Controller('products')
 export class ProductController {
-  constructor(private readonly products: ProductService) {}
+  constructor(
+    private readonly products: ProductService,
+    @Optional() private readonly combos?: ComboResolver,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'List own products (shopkeeper)' })
@@ -55,6 +62,25 @@ export class ProductController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.products.get(request.user.shopId!, id);
+  }
+
+  @Get(':id/combo')
+  @ApiOperation({ summary: 'Read an own product combo configuration' })
+  combo(
+    @Req() request: { user: PanelIdentity },
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.combos!.getConfiguration(request.user.shopId!, id);
+  }
+
+  @Put(':id/combo')
+  @ApiOperation({ summary: 'Replace an own product combo configuration' })
+  replaceCombo(
+    @Req() request: { user: PanelIdentity },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: ProductComboDto,
+  ) {
+    return this.combos!.replaceConfiguration(request.user.shopId!, id, input);
   }
 
   @Post()

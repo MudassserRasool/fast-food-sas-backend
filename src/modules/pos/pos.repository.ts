@@ -7,6 +7,11 @@ export interface PosSaleRow {
   shop_id: string;
   sale_number: bigint;
   channel: 'pos' | 'online';
+  fulfillment_mode: string | null;
+  pickup_token: string | null;
+  pickup_business_date: Date | null;
+  pickup_number: number | null;
+  pickup_status: string | null;
   source_order_id: string | null;
   customer_id: string | null;
   khata_customer_id?: string | null;
@@ -24,6 +29,7 @@ export interface PosSaleRow {
   reservation_active: boolean;
   reservation_generation: number;
   created_at: Date;
+  settled_at: Date | null;
   updated_at: Date;
 }
 
@@ -115,6 +121,10 @@ export class PosRepository {
         FROM sale_returns r LEFT JOIN sale_return_lines l ON l.return_id=r.id
         WHERE r.shop_id=${shopId}::uuid AND r.sale_id=${saleId}::uuid
         GROUP BY r.id ORDER BY r.created_at,r.id`;
+      const cancellations = await tx.$queryRaw<Array<Record<string, unknown>>>`
+        SELECT disposition,reason,refund_method,refunded_minor,wasted_cost_minor,created_at
+        FROM pos_running_bill_cancellations
+        WHERE shop_id=${shopId}::uuid AND sale_id=${saleId}::uuid`;
       const [warning] = await tx.$queryRaw<{ warned: boolean }[]>`
         SELECT EXISTS(SELECT 1 FROM audit_logs WHERE shop_id=${shopId}::uuid
           AND entity_type='pos_sale' AND entity_id=${saleId}::uuid
@@ -125,6 +135,7 @@ export class PosRepository {
         lines: safeJson(lines),
         tenders: safeJson(tenders),
         returns: safeJson(returns),
+        runningBillCancellation: safeJson(cancellations[0] ?? null),
       };
     });
   }
@@ -134,11 +145,27 @@ export class PosRepository {
       const offset = (page - 1) * limit;
       const rows = await tx.$queryRaw<PosSaleRow[]>`
         SELECT * FROM sales WHERE shop_id=${shopId}::uuid
-          AND (status='held')=${held}
+          AND (status='held')=${held} AND (${held} OR status<>'running')
         ORDER BY created_at DESC,id DESC LIMIT ${limit} OFFSET ${offset}`;
       const [count] = await tx.$queryRaw<Array<{ total: bigint }>>`
         SELECT count(*)::bigint AS total FROM sales WHERE shop_id=${shopId}::uuid
-          AND (status='held')=${held}`;
+          AND (status='held')=${held} AND (${held} OR status<>'running')`;
+      return {
+        data: rows.map((row) => this.mapSale(row)),
+        meta: { total: Number(count?.total ?? 0n), page, limit },
+      };
+    });
+  }
+
+  async listRunning(shopId: string, page: number, limit: number) {
+    return this.database.$transaction(async (tx) => {
+      const offset = (page - 1) * limit;
+      const rows = await tx.$queryRaw<PosSaleRow[]>`
+        SELECT * FROM sales WHERE shop_id=${shopId}::uuid AND status='running'
+        ORDER BY created_at DESC,id DESC LIMIT ${limit} OFFSET ${offset}`;
+      const [count] = await tx.$queryRaw<Array<{ total: bigint }>>`
+        SELECT count(*)::bigint AS total FROM sales
+        WHERE shop_id=${shopId}::uuid AND status='running'`;
       return {
         data: rows.map((row) => this.mapSale(row)),
         meta: { total: Number(count?.total ?? 0n), page, limit },
@@ -152,6 +179,11 @@ export class PosRepository {
       shopId: row.shop_id,
       saleNumber: Number(row.sale_number),
       channel: row.channel,
+      fulfillmentMode: row.fulfillment_mode,
+      pickupToken: row.pickup_token,
+      pickupBusinessDate:
+        row.pickup_business_date?.toISOString().slice(0, 10) ?? null,
+      pickupStatus: row.pickup_status,
       sourceOrderId: row.source_order_id,
       customerId: row.customer_id,
       khataCustomerId: row.khata_customer_id,
@@ -169,6 +201,7 @@ export class PosRepository {
       reservationActive: row.reservation_active,
       reservationGeneration: row.reservation_generation,
       createdAt: row.created_at.toISOString(),
+      settledAt: row.settled_at?.toISOString() ?? null,
       updatedAt: row.updated_at.toISOString(),
     };
   }

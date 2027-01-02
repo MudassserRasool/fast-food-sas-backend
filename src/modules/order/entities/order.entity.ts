@@ -22,6 +22,16 @@ export class Order {
   customerPhone!: string;
   @Column({ name: 'address', type: 'text', nullable: true })
   address!: string | null;
+  @Column({ name: 'fulfillment_mode', type: 'text', default: 'delivery' })
+  fulfillmentMode!: 'delivery' | 'takeaway';
+  @Column({ name: 'pickup_token', type: 'text', nullable: true })
+  pickupToken!: string | null;
+  @Column({ name: 'pickup_business_date', type: 'date', nullable: true })
+  pickupBusinessDate!: string | null;
+  @Column({ name: 'pickup_number', type: 'integer', nullable: true })
+  pickupNumber!: number | null;
+  @Column({ name: 'pickup_status', type: 'text', nullable: true })
+  pickupStatus!: 'waiting' | 'ready' | 'collected' | 'cancelled' | null;
   @Column({ name: 'notes', type: 'text', nullable: true })
   notes!: string | null;
   @Column({ name: 'payment_method', type: 'text', nullable: false })

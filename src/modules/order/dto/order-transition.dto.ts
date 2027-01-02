@@ -12,6 +12,7 @@ import { OrderStatus } from '../order.constants';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class RejectionWasteDto {
+  @ApiProperty() @IsUUID() sourceLineId!: string;
   @ApiProperty() @IsUUID() productId!: string;
   @ApiProperty() @IsUUID() itemId!: string;
   @ApiProperty() @IsInt() @Min(0) quantity!: number;

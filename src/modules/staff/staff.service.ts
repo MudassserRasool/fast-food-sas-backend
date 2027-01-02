@@ -41,6 +41,7 @@ import type {
   LeaveRequestDto,
   LocationSettingsDto,
   PunchDto,
+  RecoverMissedBreakDto,
   StaffLeaveAllowanceDto,
   StaffBreakRuleDto,
   StaffScheduleDto,
@@ -93,6 +94,7 @@ interface BreakRow {
   paid_minutes: number | null;
   unpaid_minutes: number | null;
   status: 'in_progress' | 'accepted' | 'review' | 'approved' | 'rejected';
+  missed_end?: boolean;
 }
 
 export interface LeaveTypeRow {
@@ -737,87 +739,91 @@ export class StaffService {
 
   async punch(identity: StaffSessionIdentity, input: PunchDto) {
     await this.requirePermission(identity, 'attendance.self');
-    const account = await this.account(identity.shopId, identity.staffId);
-    const onShift =
-      (await this.lastPunchType(identity.staffId, identity.shopId)) ===
-      'clock_in';
-    if (input.startNextShift && !onShift)
-      throw new ConflictException(
-        'No previous open shift. Refresh attendance.',
-      );
-    const punchType =
-      onShift && !input.startNextShift ? 'clock_out' : 'clock_in';
-    let distanceMeters: number | null = null;
-    if (!account.location_exempt) {
-      const location = await this.getLocation(identity.shopId);
-      const coordinatePair =
-        input.latitude !== undefined && input.longitude !== undefined;
-      const verified = !!location && coordinatePair;
-      if (
-        location &&
-        input.latitude !== undefined &&
-        input.longitude !== undefined
-      ) {
-        const latitude = input.latitude;
-        const longitude = input.longitude;
-        distanceMeters = haversineMeters(
-          { latitude, longitude },
-          { latitude: location.latitude, longitude: location.longitude },
-        );
-      }
-      const outsideRadius =
-        location !== null &&
-        distanceMeters !== null &&
-        distanceMeters > location.radiusMeters;
-      if (!verified || outsideRadius) {
-        const attemptedAt = new Date();
-        const reason =
-          input.reason?.trim() ||
-          (!location
-            ? 'GPS attendance location is not configured.'
-            : !coordinatePair
-              ? 'Device location was unavailable during punch verification.'
-              : `Attempt was ${distanceMeters} meters from the configured attendance radius.`);
-        const [correction] = await this.db.$queryRaw<{ id: string }[]>`
-          INSERT INTO staff_attendance_corrections (
-            staff_id, shop_id, punch_type, attempted_at, latitude, longitude, reason
-          ) VALUES (
-            ${identity.staffId}::uuid, ${identity.shopId}::uuid, ${punchType}, ${attemptedAt},
-            ${input.latitude ?? null}, ${input.longitude ?? null}, ${reason}
-          ) RETURNING id`;
+    return this.db.$transaction(
+      async (tx) => {
+        const [account] = await tx.$queryRaw<AccountRow[]>`
+        SELECT id, shop_id, username, display_name, password_hash, status,
+          must_change_password, location_exempt
+        FROM staff_accounts WHERE id = ${identity.staffId}::uuid AND shop_id = ${identity.shopId}::uuid FOR UPDATE`;
+        if (!account || account.status !== 'active')
+          throw new UnauthorizedException('Staff account is not active.');
+        const [last] = await tx.$queryRaw<
+          { punch_type: 'clock_in' | 'clock_out' }[]
+        >`
+        SELECT punch_type FROM staff_effective_punches
+        WHERE staff_id = ${identity.staffId}::uuid AND shop_id = ${identity.shopId}::uuid
+        ORDER BY occurred_at DESC, recorded_at DESC LIMIT 1`;
+        const onShift = last?.punch_type === 'clock_in';
+        if (input.startNextShift && !onShift)
+          throw new ConflictException(
+            'No previous open shift. Refresh attendance.',
+          );
+        const punchType =
+          onShift && !input.startNextShift ? 'clock_out' : 'clock_in';
+        let distanceMeters: number | null = null;
+        if (!account.location_exempt) {
+          const location = await this.getLocation(identity.shopId);
+          const coordinatePair =
+            input.latitude !== undefined && input.longitude !== undefined;
+          const verified = !!location && coordinatePair;
+          if (location && coordinatePair) {
+            distanceMeters = haversineMeters(
+              { latitude: input.latitude!, longitude: input.longitude! },
+              { latitude: location.latitude, longitude: location.longitude },
+            );
+          }
+          const outsideRadius =
+            location !== null &&
+            distanceMeters !== null &&
+            distanceMeters > location.radiusMeters;
+          if (!verified || outsideRadius) {
+            const attemptedAt = new Date();
+            const reason =
+              input.reason?.trim() ||
+              (!location
+                ? 'GPS attendance location is not configured.'
+                : !coordinatePair
+                  ? 'Device location was unavailable during punch verification.'
+                  : `Attempt was ${distanceMeters} meters from the configured attendance radius.`);
+            const [correction] = await tx.$queryRaw<{ id: string }[]>`
+            INSERT INTO staff_attendance_corrections (staff_id, shop_id, punch_type, attempted_at, latitude, longitude, reason)
+            VALUES (${identity.staffId}::uuid, ${identity.shopId}::uuid, ${punchType}, ${attemptedAt},
+              ${input.latitude ?? null}, ${input.longitude ?? null}, ${reason}) RETURNING id`;
+            return {
+              verified: false,
+              correctionRequested: true,
+              correctionId: correction.id,
+              distanceMeters,
+              reason,
+            };
+          }
+        }
+        const [openBreak] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM staff_break_entries WHERE staff_id = ${identity.staffId}::uuid
+          AND shop_id = ${identity.shopId}::uuid AND status = 'in_progress' LIMIT 1`;
+        if (openBreak)
+          throw new ConflictException(
+            'End the active break before changing shifts.',
+          );
+        const [punch] = await tx.$queryRaw<{ id: string; occurred_at: Date }[]>`
+        INSERT INTO staff_attendance_punches (
+          staff_id, shop_id, punch_type, occurred_at, latitude, longitude, distance_meters, source, verification_method
+        ) VALUES (
+          ${identity.staffId}::uuid, ${identity.shopId}::uuid, ${punchType}, clock_timestamp(),
+          ${account.location_exempt ? null : (input.latitude ?? null)},
+          ${account.location_exempt ? null : (input.longitude ?? null)}, ${distanceMeters}, 'staff',
+          ${account.location_exempt ? 'exempt' : 'gps'}
+        ) RETURNING id, occurred_at`;
         return {
-          verified: false,
-          correctionRequested: true,
-          correctionId: correction.id,
+          verified: true,
+          punchType,
+          punchId: punch.id,
+          occurredAt: punch.occurred_at,
           distanceMeters,
-          reason,
         };
-      }
-    }
-    const openBreak = await this.openBreak(identity.staffId, identity.shopId);
-    if (openBreak) {
-      throw new ConflictException(
-        'End the active break before changing shifts.',
-      );
-    }
-    const [punch] = await this.db.$queryRaw<
-      { id: string; occurred_at: Date }[]
-    >`
-      INSERT INTO staff_attendance_punches (
-        staff_id, shop_id, punch_type, occurred_at, latitude, longitude, distance_meters, source, verification_method
-      ) VALUES (
-        ${identity.staffId}::uuid, ${identity.shopId}::uuid, ${punchType}, now(),
-        ${account.location_exempt ? null : (input.latitude ?? null)},
-        ${account.location_exempt ? null : (input.longitude ?? null)}, ${distanceMeters}, 'staff',
-        ${account.location_exempt ? 'exempt' : 'gps'}
-      ) RETURNING id, occurred_at`;
-    return {
-      verified: true,
-      punchType,
-      punchId: punch.id,
-      occurredAt: punch.occurred_at,
-      distanceMeters,
-    };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
   }
 
   async requestCorrection(
@@ -882,9 +888,11 @@ export class StaffService {
       this.db.$queryRaw<Record<string, unknown>[]>`
         SELECT b.id, b.staff_id AS "staffId", a.display_name AS "displayName", b.break_key AS "breakKey",
           b.break_name AS "breakName", b.started_at AS "startedAt", b.ended_at AS "endedAt",
-          b.total_minutes AS "totalMinutes", b.paid_minutes AS "paidMinutes", b.unpaid_minutes AS "unpaidMinutes", b.status
+          b.total_minutes AS "totalMinutes", b.paid_minutes AS "paidMinutes", b.unpaid_minutes AS "unpaidMinutes", b.status, b.missed_end AS "missedEnd"
         FROM staff_break_entries b JOIN staff_accounts a ON a.id = b.staff_id AND a.shop_id = b.shop_id
-        WHERE b.shop_id = ${shopId}::uuid AND b.started_at >= ${startAt} AND b.started_at < ${endAt}
+        WHERE b.shop_id = ${shopId}::uuid
+          AND ((b.started_at >= ${startAt} AND b.started_at < ${endAt})
+            OR b.status = 'in_progress' OR (b.status = 'review' AND b.missed_end))
           AND (${staffId ?? null}::uuid IS NULL OR b.staff_id = ${staffId ?? null}::uuid)
         ORDER BY b.started_at DESC LIMIT 1000`,
     ]);
@@ -960,30 +968,45 @@ export class StaffService {
 
   async startBreak(identity: StaffSessionIdentity, breakKey: string) {
     await this.requirePermission(identity, 'attendance.self');
-    const last = await this.lastPunchType(identity.staffId, identity.shopId);
-    if (last !== 'clock_in')
-      throw new ConflictException('Clock in before starting a break.');
-    if (await this.openBreak(identity.staffId, identity.shopId)) {
-      throw new ConflictException(
-        'End the current break before starting another.',
-      );
-    }
-    const schedule = await this.schedule(identity.shopId, identity.staffId);
-    const rule = schedule?.breakRules?.find((item) => item.key === breakKey);
-    if (!rule)
-      throw new BadRequestException(
-        'This break type is not configured for your schedule.',
-      );
-    const [entry] = await this.db.$queryRaw<{ id: string; started_at: Date }[]>`
-      INSERT INTO staff_break_entries (staff_id, shop_id, break_key, break_name, started_at, status)
-      VALUES (${identity.staffId}::uuid, ${identity.shopId}::uuid, ${rule.key}, ${rule.name}, now(), 'in_progress')
-      RETURNING id, started_at`;
-    return {
-      id: entry.id,
-      breakKey: rule.key,
-      breakName: rule.name,
-      startedAt: entry.started_at,
-    };
+    return this.db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM staff_accounts WHERE id = ${identity.staffId}::uuid AND shop_id = ${identity.shopId}::uuid FOR UPDATE`;
+        const [last] = await tx.$queryRaw<
+          { punch_type: 'clock_in' | 'clock_out' }[]
+        >`
+        SELECT punch_type FROM staff_effective_punches
+        WHERE staff_id = ${identity.staffId}::uuid AND shop_id = ${identity.shopId}::uuid
+        ORDER BY occurred_at DESC, recorded_at DESC LIMIT 1`;
+        if (last?.punch_type !== 'clock_in')
+          throw new ConflictException('Clock in before starting a break.');
+        const [open] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM staff_break_entries WHERE staff_id = ${identity.staffId}::uuid
+          AND shop_id = ${identity.shopId}::uuid AND status = 'in_progress' LIMIT 1`;
+        if (open)
+          throw new ConflictException(
+            'End the current break before starting another.',
+          );
+        const schedule = await this.schedule(identity.shopId, identity.staffId);
+        const rule = schedule?.breakRules?.find(
+          (item) => item.key === breakKey,
+        );
+        if (!rule)
+          throw new BadRequestException(
+            'This break type is not configured for your schedule.',
+          );
+        const [entry] = await tx.$queryRaw<{ id: string; started_at: Date }[]>`
+        INSERT INTO staff_break_entries (staff_id, shop_id, break_key, break_name, started_at, status)
+        VALUES (${identity.staffId}::uuid, ${identity.shopId}::uuid, ${rule.key}, ${rule.name}, now(), 'in_progress')
+        RETURNING id, started_at`;
+        return {
+          id: entry.id,
+          breakKey: rule.key,
+          breakName: rule.name,
+          startedAt: entry.started_at,
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
   }
 
   async endBreak(identity: StaffSessionIdentity) {
@@ -1001,9 +1024,9 @@ export class StaffService {
       const totalMinutes = minutesBetween(entry.started_at, endedAt);
       if (totalMinutes < 1)
         throw new BadRequestException('A break must last at least one minute.');
-      if (totalMinutes > 1440)
+      if (totalMinutes > 10080)
         throw new BadRequestException(
-          'Break is over 24 hours; ask the owner to correct the attendance record.',
+          'Break is over seven days; ask the owner to recover it using the last confirmed break end time.',
         );
       const schedule = await this.schedule(identity.shopId, identity.staffId);
       const rule = schedule?.breakRules?.find(
@@ -1030,10 +1053,12 @@ export class StaffService {
         rule.paid,
         rule.excessPolicy,
       );
-      const { paidMinutes, unpaidMinutes, status } = split;
+      const { paidMinutes, unpaidMinutes } = split;
+      const missedEnd = totalMinutes > 1440;
+      const status = missedEnd ? 'review' : split.status;
       await tx.$executeRaw`
         UPDATE staff_break_entries SET ended_at = ${endedAt}, total_minutes = ${totalMinutes},
-          paid_minutes = ${paidMinutes}, unpaid_minutes = ${unpaidMinutes}, status = ${status}
+          paid_minutes = ${paidMinutes}, unpaid_minutes = ${unpaidMinutes}, status = ${status}, missed_end = ${missedEnd}
         WHERE id = ${entry.id}::uuid AND shop_id = ${identity.shopId}::uuid AND status = 'in_progress'`;
       return {
         id: entry.id,
@@ -1043,9 +1068,97 @@ export class StaffService {
         paidMinutes,
         unpaidMinutes,
         status,
+        missedEnd,
         warning: split.warning
           ? `The ${rule.name.toLowerCase()} limit was exceeded by ${split.excessMinutes} minutes.`
           : undefined,
+      };
+    });
+  }
+
+  async recoverMissedBreak(
+    shopId: string,
+    ownerId: string,
+    breakId: string,
+    input: RecoverMissedBreakDto,
+  ) {
+    const endedAt = new Date(input.endedAt);
+    if (!Number.isFinite(endedAt.getTime()) || endedAt > new Date())
+      throw new BadRequestException(
+        'Break end time must be a valid past time.',
+      );
+    return this.db.$transaction(async (tx) => {
+      const [entry] = await tx.$queryRaw<BreakRow[]>`
+        SELECT id, staff_id, shop_id, break_key, break_name, started_at, ended_at,
+          total_minutes, paid_minutes, unpaid_minutes, status, missed_end
+        FROM staff_break_entries WHERE id = ${breakId}::uuid AND shop_id = ${shopId}::uuid FOR UPDATE`;
+      if (!entry) throw new NotFoundException('Break entry not found');
+      if (entry.status !== 'in_progress')
+        throw new ConflictException('Only an open break can be recovered.');
+      if (endedAt <= entry.started_at)
+        throw new BadRequestException(
+          'Break end time must be after its start time.',
+        );
+      const totalMinutes = minutesBetween(entry.started_at, endedAt);
+      if (totalMinutes > 10080)
+        throw new BadRequestException(
+          'Recovered breaks cannot exceed seven days.',
+        );
+      const schedule = await this.schedule(shopId, entry.staff_id);
+      const rule = schedule?.breakRules?.find(
+        (item) => item.key === entry.break_key,
+      );
+      let paidMinutes = 0;
+      let unpaidMinutes = totalMinutes;
+      if (rule) {
+        const localDate = karachiDateKey(entry.started_at);
+        const [used] = await tx.$queryRaw<{ used_minutes: number }[]>`
+          SELECT COALESCE(SUM(total_minutes), 0)::int AS used_minutes
+          FROM staff_break_entries WHERE staff_id = ${entry.staff_id}::uuid
+            AND shop_id = ${shopId}::uuid AND break_key = ${rule.key}
+            AND (started_at AT TIME ZONE 'Asia/Karachi')::date = ${localDate}::date
+            AND status IN ('accepted', 'approved')`;
+        const remaining =
+          rule.limitMinutes > 0
+            ? Math.max(0, rule.limitMinutes - used.used_minutes)
+            : totalMinutes;
+        const split = calculateBreakSplit(
+          totalMinutes,
+          remaining,
+          rule.paid,
+          rule.excessPolicy,
+        );
+        paidMinutes = split.paidMinutes;
+        unpaidMinutes = split.unpaidMinutes;
+      }
+      await tx.$executeRaw`
+        UPDATE staff_break_entries SET ended_at = ${endedAt}, total_minutes = ${totalMinutes},
+          paid_minutes = ${paidMinutes}, unpaid_minutes = ${unpaidMinutes}, status = 'review', missed_end = true
+        WHERE id = ${breakId}::uuid AND shop_id = ${shopId}::uuid AND status = 'in_progress'`;
+      await this.reviewEvent(
+        tx,
+        shopId,
+        ownerId,
+        'break_entry',
+        breakId,
+        'recovered_for_review',
+        entry,
+        {
+          endedAt,
+          totalMinutes,
+          paidMinutes,
+          unpaidMinutes,
+          reason: input.reason.trim(),
+        },
+      );
+      return {
+        id: breakId,
+        status: 'review',
+        endedAt,
+        totalMinutes,
+        paidMinutes,
+        unpaidMinutes,
+        missedEnd: true,
       };
     });
   }
@@ -1415,6 +1528,13 @@ export class StaffService {
   ) {
     return this.db.$transaction(
       async (tx) => {
+        const [target] = await tx.$queryRaw<{ staff_id: string }[]>`
+          SELECT staff_id FROM staff_leave_requests
+          WHERE id = ${requestId}::uuid AND shop_id = ${shopId}::uuid`;
+        if (!target) throw new NotFoundException('Leave request not found');
+        await tx.$queryRaw`
+          SELECT id FROM staff_accounts WHERE id = ${target.staff_id}::uuid
+            AND shop_id = ${shopId}::uuid FOR UPDATE`;
         const [request] = await tx.$queryRaw<Record<string, unknown>[]>`
         SELECT r.id, r.staff_id, r.shop_id, r.leave_type_id, r.start_date::text AS start_date,
           r.end_date::text AS end_date, r.requested_minutes, r.scheduled_minutes, r.status,
@@ -1512,7 +1632,7 @@ export class StaffService {
           extraPaidException: status === 'approved' && extraPaidException,
         };
       },
-      { isolationLevel: 'Serializable' },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
   }
 

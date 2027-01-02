@@ -142,11 +142,14 @@ OTP limits are five requests per shop and phone per hour, twenty per IP per hour
 | Change payment status       | `PATCH /api/v1/orders/:id/payment`                                                                         | Own shopkeeper                                                |
 | Override/reset estimate     | `PATCH /api/v1/orders/:id/estimate`, `POST /api/v1/orders/:id/estimate/reset`                              | Own shopkeeper                                                |
 | Revoke guest access         | `POST /api/v1/orders/:id/guest-access/revoke`                                                              | Own shopkeeper                                                |
+| Advance a takeaway pickup   | `PATCH /api/v1/orders/:id/pickup-status` with `{"pickupStatus":"ready"}` or `{"pickupStatus":"collected"}` | Own shopkeeper with order management permission               |
 | Customer history            | `GET /api/v1/customers/me/orders?page=1&limit=20`                                                          | Customer bearer; account-owned orders only                    |
 
 Checkout accepts only `items: [{ productId, quantity }]`, `paymentMethod` (`cod` or `online`), and optional guest `phone`, `name`, `address`, and `notes`. Product price, name, availability and prep time come from the shop's current catalog. Amounts are integer PKR minor units; the order estimate is the longest prep time among its lines. Guest retries with the same shop, key and normalized request return the same result, including the guest token. Reusing a key for a different request returns a conflict. The idempotency response is encrypted at rest using a required 32-byte `IDEMPOTENCY_ENCRYPTION_KEY`.
 
 For online payment, upload a valid PNG or JPEG up to 5 MB first; the endpoint returns a one-use, 24-hour `uploadId`. Checkout claims that upload and returns `awaiting_confirmation`. A shopkeeper can confirm a payment or mark its proof `not_received`; a customer can attach a fresh proof only after that state. Proof URLs authorize one file and expire after 24 hours. The checkout response includes a prefilled WhatsApp URL after the order commits. `orders/:id/status` accepts `in_progress`, `done`, or `rejected`; rejection requires a nonblank `rejectionReason`. Estimates accept 1–1440 minutes; use the reset endpoint to restore the automatic value.
+
+Checkout accepts optional `fulfillmentMode: "delivery" | "takeaway"`. Omitted mode means `delivery`; only Fast Food shops may choose takeaway. Takeaway orders clear the delivery address and expose `pickupToken`, `pickupBusinessDate`, and `pickupStatus` (null until acceptance). Acceptance creates an immutable per-shop token using the shop's Asia/Karachi business date and effective reporting cutoff. Pickup status starts at `waiting`, advances through `ready` to `collected`, and becomes `cancelled` if the accepted order is rejected. Pickup-status writes are tenant scoped and require order management permission.
 
 Order list filters include status, paymentStatus, search, from and to. Date filters are interpreted on Asia/Karachi calendar days. List responses include `data` and pagination `meta`. The backend expects minor-unit prices; frontend helpers must convert display rupees into integer PKR minor units before product writes.
 
@@ -244,10 +247,13 @@ Reuse the same `Idempotency-Key` on retries of a hold, checkout, exchange or ret
 | `POST /api/v1/pos/held-bills/:saleId/checkout` | Complete a held checkout. |
 | `DELETE /api/v1/pos/held-bills/:saleId` | Cancel a held bill and release its reservation. |
 | `GET/POST /api/v1/pos/sales` | List completed sales or create an immediate counter sale. |
+| `PATCH /api/v1/pos/sales/:saleId/pickup-status` | Advance a prepared Fast Food pickup from waiting to ready or collected. |
 | `GET /api/v1/pos/sales/:saleId` | Read sale, tender and return snapshots. |
 | `POST /api/v1/pos/sales/:saleId/returns` | Return sale lines, with explicit restock disposition. |
 | `POST /api/v1/pos/sales/:saleId/exchanges` | Return original lines and create replacement lines atomically. |
 | `POST /api/v1/pos/customers/:customerId/collections` | Collect against outstanding POS customer credit. |
+
+Fast Food POS requests may omit `fulfillmentMode` (the backend canonicalizes this to `takeaway`) or specify `takeaway`. Counter delivery and pickup fulfillment for other business models are not supported. Tokens are allocated when immediate checkout completes, a held bill is checked out, or a running bill enters preparation. Online and POS takeaways share one daily per-shop sequence. Cancelling a prepared running bill changes its pickup status to `cancelled`; otherwise POS pickup status advances only from `waiting` to `ready`, then `collected`.
 
 Customer Khata routes require the `customerKhata` feature. Opening balances, invoices, collections, returns, statements and merge requests use append-only ledger rows. Credit-limit exceptions are version-bound and single-use; collections and POS returns preserve invoice and source-line links.
 
@@ -327,11 +333,11 @@ POS and table settlement use the shared sale and ledger records. Online/QR share
 
 `GET /api/v1/shop/reports/daily?from=YYYY-MM-DD&to=YYYY-MM-DD` requires a shopkeeper session and the `reports` feature. Dates are inclusive Karachi business dates. The server uses `COALESCE(shops.cutoff_minutes, shop_models.cutoff_minutes, 0)` and reports the effective cutoff in the response. For the 04:00 boundary, events before 04:00 belong to the prior business date.
 
-The response separates gross sales, return reversals and net sales; weighted and recipe cost; manual estimate; missing-cost revenue; signed additional COGS from `shortage_correction`; tracked/manual wastage; approved expenses and pending expense estimates; drawer counts, variances and handover differences; top sellers; and source coverage. Sales and cash remain sourced from their canonical ledgers, so stock adjustments do not add sale count or revenue. The current migration sets the Fast Food model cutoff to 240 minutes; a nullable existing shop override inherits that value. Preserving a 0-minute cutoff for existing Fast Food shops requires an explicit legacy override backfill, which remains an open migration follow-up. The API contract and exceptional source coverage are tracked in [reporting-api.md](../../docs/qa/shop-launch/reporting-api.md).
+The response separates gross sales, return reversals and net sales; weighted and recipe cost; manual estimate; missing-cost revenue; signed additional COGS from `shortage_correction`; tracked/manual wastage; approved expenses and pending expense estimates; drawer counts, variances and handover differences; top sellers; and source coverage. Sales and cash remain sourced from their canonical ledgers, so stock adjustments do not add sale count or revenue. The Fast Food model cutoff is 240 minutes for new shops. Migration `1765800015500-online-stock` snapshots existing Fast Food shops and pins their nullable overrides to 0 minutes, preserving their prior midnight boundary; the migration integration test covers existing Fast Food, Kiryana and new Fast Food behavior. The optional `pnpm cutoff:backfill --shop-ids=<uuid,...>` script is a dry run by default and only applies explicitly requested NULL Fast Food overrides with `--apply`. The API contract and exceptional source coverage are tracked in [reporting-api.md](../../docs/qa/shop-launch/reporting-api.md).
 
 ## Phase 16 · Staff and operational permissions
 
-Staff login uses a separate shop-scoped credential/session and a 12-hour staff token; staff do not receive panel refresh tokens. Owner `/shop/staff/**` routes use the panel bearer and the `staffAttendance` feature. Staff self routes use the staff session guard. Operations use the exact permission keys defined in the staff contract and enforce them on the backend.
+Staff login uses a separate shop-scoped credential/session and a 12-hour staff token; staff do not receive panel refresh tokens. Owner `/shop/staff/**` routes use the panel bearer and the `staffAttendance` feature. Staff self routes use the staff session guard. Operations use the exact permission keys defined in the staff contract and enforce them on the backend. Migration `1765800047000-staff-default-roles` adds transactional role provisioning for shops created after migration `1765800019000-staff` and fills missing defaults on existing shops. `ON CONFLICT DO NOTHING` preserves custom roles and owner-edited default grants.
 
 | Method and path | Purpose |
 | --- | --- |
@@ -352,6 +358,7 @@ Staff login uses a separate shop-scoped credential/session and a 12-hour staff t
 | `GET/PUT /api/v1/shop/staff/attendance/location` | Read or configure one-time GPS center/radius. |
 | `POST /api/v1/shop/staff/attendance/corrections/:id/decision` | Approve or reject a correction. |
 | `POST /api/v1/shop/staff/attendance/breaks/:id/decision` | Decide an over-limit break review. |
+| `POST /api/v1/shop/staff/attendance/breaks/:id/recover` | Owner-only recovery for an open break: records a confirmed past end time and reason, then routes it to owner review. |
 | `GET/POST /api/v1/shop/staff/leave-types`, `PATCH /leave-types/:typeId` | Configure leave types and allowances. |
 | `GET /api/v1/shop/staff/leave` | Read shop leave requests. |
 | `POST /api/v1/shop/staff/leave/:requestId/decision` | Approve/reject and record paid/unpaid split. |
@@ -362,4 +369,4 @@ The staff API does not claim payroll, wage deductions, overtime pay, biometrics 
 
 ## OpenAPI snapshot
 
-The current generated OpenAPI document contains 189 paths. Regenerate it after controller or module registration changes with `pnpm openapi:export`, then run `pnpm openapi:validate`. At the latest check, the normal exporter is blocked by a TypeScript error in `register.service.ts`: its cash-handover raw-query result type omits `source_cashier_id`, although the query selects it and the response mapper reads it. The snapshot was refreshed with `TS_NODE_TRANSPILE_ONLY=1` and validates, but the type error must be fixed before the normal generation command is green. The snapshot is a route/schema contract, not a claim that every route or business flow passed browser or launch QA.
+The checked-in OpenAPI draft contains 209 paths, including staff break recovery and the current controller routes. `TS_NODE_TRANSPILE_ONLY=1 ts-node scripts/export-openapi.ts` completed, and the validator passed for OpenAPI 3.0.0, local references, bearer security and liveness. Normal export is currently blocked by `src/modules/pos/table-stock.service.ts:501`, where a returned table stock snapshot omits required `sourceLineId`; the release reviewer owns that compile fix. Rerun the normal exporter and validator after the backend compiles. This is a route/schema contract, not a claim that every route or business flow passed browser or launch QA.
